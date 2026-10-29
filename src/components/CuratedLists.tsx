@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import TokenCard from "./TokenCard";
 import { CURATED_LISTS } from "@/lib/lists";
 import { EmojiIcon } from "@/components/EmojiIcon";
@@ -126,6 +127,14 @@ export default function CuratedLists({
           {shown.length}
           {q.trim() ? ` of ${count}` : ""} asset{count === 1 ? "" : "s"}
           {active === "lsts" ? " · expanded from Foundation LST registry" : ""}
+          {active === "rwas" ? (
+            <>
+              {" · "}
+              <Link href="/registry?group=RWA" className="text-neon hover:underline">
+                browse the full Foundation registry →
+              </Link>
+            </>
+          ) : null}
         </p>
       )}
       {loading ? (
