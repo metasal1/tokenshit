@@ -1,5 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import type { CuratedListKey } from "@/lib/lists";
+import { getRegistry, registryValueUsd } from "@/lib/registry";
 
 export interface CuratedAssetItem {
   assetId: string;
@@ -73,6 +74,9 @@ export async function fetchCuratedList(
 ): Promise<CuratedAssetItem[]> {
   if (list === "lsts") {
     return fetchLstsExpanded();
+  }
+  if (list in REGISTRY_LISTS) {
+    return fetchRegistryList(REGISTRY_LISTS[list]);
   }
   const PAGE = 500;
   const raw: unknown[] = [];
@@ -222,4 +226,34 @@ export async function buildAssetCategoryMap(): Promise<
   if (!map["solana"]) map["solana"] = "majors";
   else map["solana"] = "majors";
   return map;
+}
+
+/**
+ * Full Foundation registry (tokens.xyz/registry, ~3.3k mints) exposed as list keys:
+ *   registry → everything · registry-rwa → group=RWA · registry-stablecoins · registry-crypto
+ * Curated `rwas` stays the small Tokens.xyz curated list (Play/ticker depend on it).
+ */
+const REGISTRY_LISTS: Record<string, string | null> = {
+  registry: null,
+  "registry-rwa": "RWA",
+  "registry-stablecoins": "Stablecoins",
+  "registry-crypto": "Crypto Native",
+};
+
+async function fetchRegistryList(
+  group: string | null
+): Promise<CuratedAssetItem[]> {
+  const snap = await getRegistry();
+  return snap.items
+    .filter((it) => !group || it.group === group)
+    .map((it) => ({
+      assetId: it.assetId || `solana-${it.mint}`,
+      name: it.name || it.symbol || it.mint.slice(0, 6),
+      symbol: it.symbol || "",
+      logo: it.logoURI || undefined,
+      marketCap: registryValueUsd(it) ?? undefined,
+      mint: it.mint,
+      kind: it.assetClass || it.category || it.group || undefined,
+      isVariant: !!it.assetId && it.assetId !== `solana-${it.mint}`,
+    }));
 }
