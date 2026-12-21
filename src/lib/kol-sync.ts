@@ -12,6 +12,9 @@ import { tursoExecute } from "@/lib/turso";
 import { ensureKolNomSchema, listApprovedKols } from "@/lib/kol-noms";
 
 const DEFAULT_LIST = "2089701277962031475";
+const LIST_TIMEOUT_MS = 8_000;
+const PREWARM_CARD_TIMEOUT_MS = 6_000;
+const PREWARM_BUDGET_MS = 12_000;
 
 export type ListMember = {
   userName: string;
@@ -19,6 +22,17 @@ export type ListMember = {
   followers?: number;
   profilePicture?: string;
   isBlueVerified?: boolean;
+};
+
+export type KolSyncResult = {
+  listId: string;
+  fetched: number;
+  inserted: number;
+  updated: number;
+  skipped: number;
+  degraded: boolean;
+  warnings: string[];
+  prewarmed: { handle: string; ok: boolean; ms: number }[];
 };
 
 function ioKey(): string {
@@ -29,12 +43,38 @@ function ioKey(): string {
   ).trim();
 }
 
+function logSync(event: string, extra: Record<string, unknown> = {}) {
+  console.log(
+    JSON.stringify({
+      src: "kols-sync",
+      event,
+      ...extra,
+    })
+  );
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  ms: number
+): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal, cache: "no-store" });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchXListMembers(
   listId: string,
-  maxPages = 20
-): Promise<ListMember[]> {
+  maxPages = 8
+): Promise<{ members: ListMember[]; warning?: string }> {
   const key = ioKey();
-  if (!key) throw new Error("TWITTERAPI_IO_KEY missing");
+  if (!key) {
+    return { members: [], warning: "TWITTERAPI_IO_KEY missing" };
+  }
 
   const out: ListMember[] = [];
   let cursor: string | null = null;
@@ -42,13 +82,32 @@ export async function fetchXListMembers(
     const url = new URL("https://api.twitterapi.io/twitter/list/members");
     url.searchParams.set("list_id", listId);
     if (cursor) url.searchParams.set("cursor", cursor);
-    const res = await fetch(url.toString(), {
-      headers: { "X-API-Key": key },
-      cache: "no-store",
-    });
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(
+        url.toString(),
+        { headers: { "X-API-Key": key } },
+        LIST_TIMEOUT_MS
+      );
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return {
+        members: out,
+        warning: `list members fetch failed: ${msg.slice(0, 160)}`,
+      };
+    }
+    if (res.status === 429) {
+      return {
+        members: out,
+        warning: "list members rate limited (429)",
+      };
+    }
     if (!res.ok) {
       const t = await res.text().catch(() => "");
-      throw new Error(`list members ${res.status}: ${t.slice(0, 200)}`);
+      return {
+        members: out,
+        warning: `list members ${res.status}: ${t.slice(0, 200)}`,
+      };
     }
     const data = (await res.json()) as {
       members?: ListMember[];
@@ -60,14 +119,14 @@ export async function fetchXListMembers(
     if (!data.has_next_page || !data.next_cursor) break;
     cursor = data.next_cursor;
   }
-  // dedupe
   const seen = new Set<string>();
-  return out.filter((m) => {
+  const members = out.filter((m) => {
     const h = (m.userName || "").replace(/^@/, "").toLowerCase();
     if (!h || seen.has(h)) return false;
     seen.add(h);
     return true;
   });
+  return { members };
 }
 
 export async function upsertListMemberAsLive(m: ListMember): Promise<{
@@ -140,7 +199,15 @@ export async function prewarmKolOg(handle: string): Promise<{
   const t0 = Date.now();
   try {
     const { getKolOgPngResponse } = await import("@/lib/kol-og-cache");
-    const res = await getKolOgPngResponse(h);
+    const res = await Promise.race([
+      getKolOgPngResponse(h),
+      new Promise<Response>((_, reject) =>
+        setTimeout(
+          () => reject(new Error("prewarm timeout")),
+          PREWARM_CARD_TIMEOUT_MS
+        )
+      ),
+    ]);
     const buf = await res.arrayBuffer();
     const ok = res.ok && buf.byteLength > 64;
     return {
@@ -163,50 +230,81 @@ export async function prewarmKolOg(handle: string): Promise<{
 export async function syncKolXListAndPrewarm(opts?: {
   prewarm?: boolean;
   prewarmLimit?: number;
-}): Promise<{
-  listId: string;
-  fetched: number;
-  inserted: number;
-  updated: number;
-  skipped: number;
-  prewarmed: { handle: string; ok: boolean; ms: number }[];
-}> {
+}): Promise<KolSyncResult> {
   const listId = (process.env.KOL_X_LIST_ID || DEFAULT_LIST).trim();
-  const members = await fetchXListMembers(listId);
+  const warnings: string[] = [];
+  const fetched = await fetchXListMembers(listId);
+  if (fetched.warning) warnings.push(fetched.warning);
+
   let inserted = 0;
   let updated = 0;
   let skipped = 0;
   const handles: string[] = [];
-  for (const m of members) {
-    const r = await upsertListMemberAsLive(m);
-    if (r.action === "insert") inserted++;
-    else if (r.action === "update") updated++;
-    else skipped++;
-    if (r.handle) handles.push(r.handle);
+  for (const m of fetched.members) {
+    try {
+      const r = await upsertListMemberAsLive(m);
+      if (r.action === "insert") inserted++;
+      else if (r.action === "update") updated++;
+      else skipped++;
+      if (r.handle) handles.push(r.handle);
+    } catch (e) {
+      skipped++;
+      warnings.push(
+        `upsert ${m.userName || "?"}: ${e instanceof Error ? e.message : String(e)}`.slice(
+          0,
+          160
+        )
+      );
+    }
   }
 
   const prewarmed: { handle: string; ok: boolean; ms: number }[] = [];
   if (opts?.prewarm !== false) {
-    // Prefer newly touched, then rest of approved roster
-    const approved = await listApprovedKols(300);
-    const queue = [
-      ...handles,
-      ...approved.map((a) => a.handle).filter((h) => !handles.includes(h)),
-    ];
-    const limit = Math.min(opts?.prewarmLimit ?? 40, queue.length);
-    // sequential to avoid hammering worker
-    for (let i = 0; i < limit; i++) {
-      const r = await prewarmKolOg(queue[i]!);
-      prewarmed.push({ handle: r.handle, ok: r.ok, ms: r.ms });
+    try {
+      const approved = await listApprovedKols(80);
+      const queue = [
+        ...handles,
+        ...approved.map((a) => a.handle).filter((h) => !handles.includes(h)),
+      ];
+      const limit = Math.min(opts?.prewarmLimit ?? 3, 8, queue.length);
+      const budgetStart = Date.now();
+      for (let i = 0; i < limit; i++) {
+        if (Date.now() - budgetStart > PREWARM_BUDGET_MS) {
+          warnings.push("prewarm budget exhausted");
+          break;
+        }
+        const r = await prewarmKolOg(queue[i]!);
+        prewarmed.push({ handle: r.handle, ok: r.ok, ms: r.ms });
+      }
+    } catch (e) {
+      warnings.push(
+        `prewarm skipped: ${e instanceof Error ? e.message : String(e)}`.slice(
+          0,
+          160
+        )
+      );
     }
   }
 
-  return {
+  const degraded = warnings.length > 0;
+  logSync(degraded ? "degraded" : "ok", {
     listId,
-    fetched: members.length,
+    fetched: fetched.members.length,
     inserted,
     updated,
     skipped,
+    prewarmed: prewarmed.length,
+    warnings,
+  });
+
+  return {
+    listId,
+    fetched: fetched.members.length,
+    inserted,
+    updated,
+    skipped,
+    degraded,
+    warnings,
     prewarmed,
   };
 }

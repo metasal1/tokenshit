@@ -3,7 +3,7 @@ import { syncKolXListAndPrewarm } from "@/lib/kol-sync";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 300;
+export const maxDuration = 60;
 
 function authorized(req: NextRequest): boolean {
   const secret =
@@ -26,15 +26,15 @@ function authorized(req: NextRequest): boolean {
  * Auth: Bearer CRON_SECRET
  * Body optional: { prewarm?: boolean, prewarmLimit?: number }
  *
- * 1) Pull X list (KOL_X_LIST_ID) → upsert live KOLs
- * 2) Pre-warm OG PNGs into memory/CDN cache
+ * Upstream list/API failures degrade to 200 with structured warnings
+ * instead of crashing the hourly cron with HTTP 500.
  */
 export async function POST(req: NextRequest) {
   if (!authorized(req)) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
   let prewarm = true;
-  let prewarmLimit = 40;
+  let prewarmLimit = 3;
   try {
     const body = (await req.json()) as {
       prewarm?: boolean;
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     };
     if (typeof body.prewarm === "boolean") prewarm = body.prewarm;
     if (typeof body.prewarmLimit === "number")
-      prewarmLimit = Math.max(0, Math.min(100, body.prewarmLimit));
+      prewarmLimit = Math.max(0, Math.min(8, body.prewarmLimit));
   } catch {
     /* empty body ok */
   }
@@ -51,16 +51,23 @@ export async function POST(req: NextRequest) {
     const result = await syncKolXListAndPrewarm({ prewarm, prewarmLimit });
     return Response.json({ ok: true, ...result });
   } catch (e) {
-    console.error("kols-sync", e);
+    const error = e instanceof Error ? e.message : String(e);
+    console.error(
+      JSON.stringify({ src: "kols-sync", event: "crash", error })
+    );
     return Response.json(
-      { ok: false, error: e instanceof Error ? e.message : String(e) },
-      { status: 500 }
+      {
+        ok: false,
+        degraded: true,
+        error,
+        warnings: [error],
+      },
+      { status: 200 }
     );
   }
 }
 
 export async function GET(req: NextRequest) {
-  // allow GET with secret for easy cron pings
   if (!authorized(req)) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }

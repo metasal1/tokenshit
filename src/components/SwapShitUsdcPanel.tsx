@@ -68,6 +68,7 @@ export default function SwapShitUsdcPanel() {
   const [amount, setAmount] = useState("10");
   const [busy, setBusy] = useState(false);
   const [quoteOut, setQuoteOut] = useState<number | null>(null);
+  const [quoteWarn, setQuoteWarn] = useState<string | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [sig, setSig] = useState<string | null>(null);
@@ -132,10 +133,12 @@ export default function SwapShitUsdcPanel() {
       const data = await res.json();
       if (!res.ok || !data.quote?.outAmount) {
         setQuoteOut(null);
+        setQuoteWarn(null);
         return;
       }
       const out = Number(data.quote.outAmount) / 10 ** outDec;
       setQuoteOut(out);
+      setQuoteWarn(typeof data.warning === "string" ? data.warning : null);
     } catch {
       setQuoteOut(null);
     } finally {
@@ -289,6 +292,9 @@ export default function SwapShitUsdcPanel() {
           )}
         </div>
       </div>
+      {quoteWarn && (
+        <p className="text-[11px] text-amber-400/90 leading-snug">{quoteWarn}</p>
+      )}
 
       {err && (
         <p className="text-xs text-red-400 break-words" role="alert">

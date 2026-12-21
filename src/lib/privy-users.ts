@@ -1,14 +1,21 @@
 /**
  * Privy account count for public ticker.
  * Paginated GET /api/v1/users — cached in Turso to avoid full scans every poll.
+ * Public reads never block on Privy: stale cache is returned immediately and
+ * refresh happens in the background with 429 backoff.
  */
 import { tursoExecute } from "@/lib/turso";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 const PRIVY_APP_ID =
   process.env.NEXT_PUBLIC_PRIVY_APP_ID || process.env.PRIVY_APP_ID || "";
 const PRIVY_APP_SECRET = process.env.PRIVY_APP_SECRET || "";
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const BACKOFF_MS = 30 * 60 * 1000;
 const MAX_PAGES = 200;
+const PAGE_TIMEOUT_MS = 8_000;
+
+let refreshInFlight: Promise<void> | null = null;
 
 async function ensureCache() {
   await tursoExecute(
@@ -23,12 +30,26 @@ async function ensureCache() {
 }
 
 function basicAuth(): string {
-  // btoa-compatible for Workers
   const raw = `${PRIVY_APP_ID}:${PRIVY_APP_SECRET}`;
   if (typeof btoa === "function") {
     return btoa(raw);
   }
   return Buffer.from(raw, "utf8").toString("base64");
+}
+
+function scheduleBackground(task: Promise<unknown>) {
+  try {
+    const ctx = getCloudflareContext().ctx as {
+      waitUntil?: (p: Promise<unknown>) => void;
+    };
+    if (typeof ctx?.waitUntil === "function") {
+      ctx.waitUntil(task);
+      return;
+    }
+  } catch {
+    /* not on CF / no request context */
+  }
+  void task;
 }
 
 async function fetchPrivyUserCountFresh(): Promise<number> {
@@ -42,14 +63,22 @@ async function fetchPrivyUserCountFresh(): Promise<number> {
     const url = new URL("https://auth.privy.io/api/v1/users");
     url.searchParams.set("limit", "100");
     if (cursor) url.searchParams.set("cursor", cursor);
-    const res = await fetch(url.toString(), {
-      headers: {
-        Authorization: `Basic ${auth}`,
-        "privy-app-id": PRIVY_APP_ID,
-        "User-Agent": "TokenShit/1.0",
-      },
-      cache: "no-store",
-    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), PAGE_TIMEOUT_MS);
+    let res: Response;
+    try {
+      res = await fetch(url.toString(), {
+        headers: {
+          Authorization: `Basic ${auth}`,
+          "privy-app-id": PRIVY_APP_ID,
+          "User-Agent": "TokenShit/1.0",
+        },
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
     if (!res.ok) {
       const t = await res.text();
       throw new Error(`Privy users ${res.status}: ${t.slice(0, 160)}`);
@@ -82,7 +111,6 @@ async function readCache(): Promise<{
     const updatedAt = r.rows[0][1] != null ? String(r.rows[0][1]) : null;
     let ageMs: number | null = null;
     if (updatedAt) {
-      // Turso datetime is UTC-ish "YYYY-MM-DD HH:MM:SS"
       const t = Date.parse(updatedAt.includes("T") ? updatedAt : updatedAt.replace(" ", "T") + "Z");
       if (Number.isFinite(t)) ageMs = Date.now() - t;
     }
@@ -104,8 +132,59 @@ async function writeCache(users: number) {
   );
 }
 
+async function readBackoffUntil(): Promise<number> {
+  try {
+    await ensureCache();
+    const r = await tursoExecute(
+      `SELECT value_num FROM app_stats WHERE key = 'privy_users_backoff_until' LIMIT 1`,
+      []
+    );
+    return Number(r.rows[0]?.[0] || 0);
+  } catch {
+    return 0;
+  }
+}
+
+async function writeBackoff(msFromNow: number) {
+  await ensureCache();
+  await tursoExecute(
+    `INSERT INTO app_stats (key, value_num, updated_at)
+     VALUES ('privy_users_backoff_until', ?, datetime('now'))
+     ON CONFLICT(key) DO UPDATE SET
+       value_num = excluded.value_num,
+       updated_at = datetime('now')`,
+    [Date.now() + msFromNow]
+  );
+}
+
+async function refreshPrivyCount(): Promise<void> {
+  try {
+    const users = await fetchPrivyUserCountFresh();
+    await writeCache(users);
+    await tursoExecute(
+      `DELETE FROM app_stats WHERE key = 'privy_users_backoff_until'`,
+      []
+    ).catch(() => {});
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    const rateLimited = /429|too_many_requests|Too many requests/i.test(msg);
+    await writeBackoff(rateLimited ? BACKOFF_MS : 5 * 60 * 1000).catch(() => {});
+    console.error(
+      JSON.stringify({ src: "privy-users", event: "refresh_failed", error: msg })
+    );
+  }
+}
+
+function kickRefresh() {
+  if (refreshInFlight) return;
+  refreshInFlight = refreshPrivyCount().finally(() => {
+    refreshInFlight = null;
+  });
+  scheduleBackground(refreshInFlight);
+}
+
 /**
- * Cached Privy account count. force=true bypasses TTL.
+ * Cached Privy account count. force=true bypasses TTL (cron only).
  */
 export async function getPrivyUserCount(opts?: {
   force?: boolean;
@@ -117,19 +196,32 @@ export async function getPrivyUserCount(opts?: {
   error?: string;
 }> {
   const cached = await readCache();
+  const backoffUntil = await readBackoffUntil();
+  const inBackoff = backoffUntil > Date.now();
   const freshEnough =
     cached &&
     cached.ageMs != null &&
     cached.ageMs >= 0 &&
-    cached.ageMs < CACHE_TTL_MS &&
-    !opts?.force;
+    cached.ageMs < CACHE_TTL_MS;
 
-  if (freshEnough && cached) {
+  if (!opts?.force && cached && cached.users > 0) {
+    if (!freshEnough && !inBackoff) kickRefresh();
     return {
       users: cached.users,
-      source: "cache",
+      source: freshEnough ? "cache" : "fallback",
       cached: true,
       updatedAt: cached.updatedAt,
+      ...(inBackoff ? { error: "Privy refresh backing off after rate limit" } : {}),
+    };
+  }
+
+  if (!opts?.force && inBackoff) {
+    return {
+      users: cached?.users || 0,
+      source: "fallback",
+      cached: Boolean(cached),
+      updatedAt: cached?.updatedAt,
+      error: "Privy refresh backing off after rate limit",
     };
   }
 
@@ -144,6 +236,9 @@ export async function getPrivyUserCount(opts?: {
     };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
+    if (/429|too_many_requests/i.test(msg)) {
+      await writeBackoff(BACKOFF_MS).catch(() => {});
+    }
     if (cached && cached.users > 0) {
       return {
         users: cached.users,

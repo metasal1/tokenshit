@@ -8,6 +8,9 @@ import {
   FREE_PLAY,
   getHourPlayStats,
   getRound,
+  isValidRoundKey,
+  resolveRoundKey,
+  sweepStaleDayRounds,
 } from "@/lib/day-game";
 import { sendTelegramMessage, escapeHtml } from "@/lib/telegram";
 import { seedPlayHour } from "@/lib/play-seed";
@@ -96,6 +99,14 @@ export async function POST(request: NextRequest) {
     const nowHour = utcHourString();
     if (!day) {
       day = action === "open" ? nowHour : previousUtcHour(nowHour);
+    } else {
+      day = resolveRoundKey(day);
+      if (!day || !isValidRoundKey(day)) {
+        return Response.json(
+          { error: "invalid hour key — use YYYY-MM-DDTHH" },
+          { status: 400 }
+        );
+      }
     }
 
     if (action === "open") {
@@ -208,6 +219,7 @@ export async function POST(request: NextRequest) {
           /* ignore */
         }
       }
+      const sweep = await sweepStaleDayRounds({ limit: 40 });
       const openN = await snapshotPrices(nowHour, "open");
       // House spark into bag (smooth ~3.75k/hr, 90k/day cap)
       let seed: unknown = null;
@@ -226,6 +238,7 @@ export async function POST(request: NextRequest) {
         cadence: "hourly",
         open: { hour: nowHour, assets: openN },
         settle: settled,
+        sweep,
         seed,
       });
     }

@@ -40,6 +40,25 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: securityHeaders,
       },
+      {
+        source: "/sitemap.xml",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=3600" },
+        ],
+      },
+      {
+        source: "/robots.txt",
+        headers: [{ key: "Cache-Control", value: "public, max-age=3600" }],
+      },
+    ];
+  },
+  async redirects() {
+    return [
+      {
+        source: "/registry",
+        destination: "/tokens",
+        permanent: true,
+      },
     ];
   },
 };

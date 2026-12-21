@@ -72,6 +72,7 @@ export default function BuyShitPanel() {
   const [solAmount, setSolAmount] = useState("0.1");
   const [busy, setBusy] = useState<"fund" | "buy" | null>(null);
   const [quoteOut, setQuoteOut] = useState<number | null>(null);
+  const [quoteWarn, setQuoteWarn] = useState<string | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [sig, setSig] = useState<string | null>(null);
@@ -122,10 +123,17 @@ export default function BuyShitPanel() {
       const data = await res.json();
       if (!res.ok) {
         setQuoteOut(null);
+        setQuoteWarn(null);
+        if (typeof data.error === "string") {
+          setErr(
+            [data.error, data.hint].filter(Boolean).join(" ")
+          );
+        }
         return;
       }
       const out = Number(data.quote?.outAmount || 0);
       setQuoteOut(out / 1e6);
+      setQuoteWarn(typeof data.warning === "string" ? data.warning : null);
     } catch {
       setQuoteOut(null);
     } finally {
@@ -289,6 +297,9 @@ export default function BuyShitPanel() {
           )}
         </div>
       </div>
+      {quoteWarn && (
+        <p className="text-[11px] text-amber-400/90 leading-snug">{quoteWarn}</p>
+      )}
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
         <button

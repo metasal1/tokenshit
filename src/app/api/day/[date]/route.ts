@@ -2,8 +2,7 @@ import {
   formatHourLabel,
   getRound,
   listStakes,
-  previousUtcHour,
-  utcHourString,
+  resolveRoundKey,
 } from "@/lib/day-game";
 import { tursoExecute } from "@/lib/turso";
 import { getAssetX } from "@/lib/token-x";
@@ -14,16 +13,7 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ date: string }> };
 
 function resolveHourKey(raw: string): string {
-  if (raw === "today" || raw === "now") return utcHourString();
-  if (raw === "yesterday" || raw === "prev" || raw === "last") {
-    return previousUtcHour(utcHourString());
-  }
-  // hour key 2026-08-13T14 or URL-encoded
-  const decoded = decodeURIComponent(raw);
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(decoded)) return decoded;
-  // legacy full day
-  if (/^\d{4}-\d{2}-\d{2}$/.test(decoded)) return decoded;
-  return "";
+  return resolveRoundKey(raw);
 }
 
 /**

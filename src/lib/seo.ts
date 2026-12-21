@@ -70,7 +70,11 @@ export const defaultMetadata: Metadata = {
     "crypto vote",
     "Token-2022",
   ],
-  robots: { index: true, follow: true },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true },
+  },
   openGraph: {
     type: "website",
     locale: "en_US",

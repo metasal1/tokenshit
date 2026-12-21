@@ -78,26 +78,59 @@ function pfpCandidates(profileImageUrl: string | undefined | null, handle: strin
   return [...new Set(out.filter(Boolean))];
 }
 
+async function loadKolFromDb(handle: string): Promise<{
+  name: string;
+  followers: number;
+  avatarUrl: string | null;
+} | null> {
+  try {
+    const { tursoExecute } = await import("@/lib/turso");
+    const r = await tursoExecute(
+      `SELECT display_name, followers, avatar_url FROM kol_nominations
+       WHERE lower(handle) = lower(?) ORDER BY id DESC LIMIT 1`,
+      [handle]
+    );
+    if (!r.rows[0]) return null;
+    return {
+      name: String(r.rows[0][0] || handle),
+      followers: Number(r.rows[0][1] || 0),
+      avatarUrl: r.rows[0][2] != null ? String(r.rows[0][2]) : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function loadKolForOg(raw: string) {
   const handle = normalizeKolHandle(raw) || "unknown";
   try {
-    const x = await fetchXUserPublic(handle);
-    const h = ((x.ok && x.username) || handle).replace(/^@/, "").toLowerCase();
+    const db = await loadKolFromDb(handle);
+    let name = db?.name || handle;
+    let followers = db?.followers || 0;
+    let image = db?.avatarUrl || null;
+    let verified = false;
+
+    if (!image || !followers) {
+      const x = await Promise.race([
+        fetchXUserPublic(handle),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+      ]);
+      if (x && x.ok) {
+        name = x.name || name;
+        followers = Number(x.followers || followers);
+        image = x.profileImageUrl || image;
+        verified = !!x.verified || !!x.premium;
+      }
+    }
+
     let pfp: string | null = null;
-    for (const c of pfpCandidates(x.ok ? x.profileImageUrl : null, h)) {
-      const buf = await fetchBuf(c);
+    for (const c of pfpCandidates(image, handle)) {
+      const buf = await fetchBuf(c, 1800);
       if (!buf) continue;
       pfp = await toRgbaPngDataUrl(buf);
       if (pfp) break;
     }
-    if (!x.ok) return { handle: h, name: h, followers: 0, pfp, verified: false };
-    return {
-      handle: h,
-      name: x.name || h,
-      followers: Number(x.followers || 0),
-      pfp,
-      verified: !!x.verified || !!x.premium,
-    };
+    return { handle, name, followers, pfp, verified };
   } catch {
     return { handle, name: handle, followers: 0, pfp: null, verified: false };
   }

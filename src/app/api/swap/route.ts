@@ -1,12 +1,9 @@
 import { type NextRequest } from "next/server";
+import { SHIT_MINT, SOL_MINT, USDC_MINT } from "@/lib/buy-fee";
 import {
-  JUP_QUOTE,
-  JUP_SWAP,
-  SHIT_MINT,
-  SOL_MINT,
-  USDC_MINT,
-  jupHeaders,
-} from "@/lib/buy-fee";
+  buildSwapWithShitFallback,
+  quoteWithShitFallback,
+} from "@/lib/jup-route";
 import { getClientIp, isSolanaAddress, rateLimitIp } from "@/lib/api-guard";
 
 export const dynamic = "force-dynamic";
@@ -15,52 +12,6 @@ const ALLOWED = new Set([SHIT_MINT, SOL_MINT, USDC_MINT]);
 
 function isMint(s: string) {
   return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s) && ALLOWED.has(s);
-}
-
-async function jupSwapBuild(opts: {
-  quoteResponse: unknown;
-  userPublicKey: string;
-  asLegacyTransaction: boolean;
-}) {
-  const payload = {
-    quoteResponse: opts.quoteResponse,
-    userPublicKey: opts.userPublicKey,
-    wrapAndUnwrapSol: true,
-    dynamicComputeUnitLimit: true,
-    // fixed priority fee (auto object shapes break some wallet prepare paths)
-    prioritizationFeeLamports: 100_000,
-    asLegacyTransaction: opts.asLegacyTransaction,
-  };
-  const res = await fetch(JUP_SWAP, {
-    method: "POST",
-    headers: jupHeaders(),
-    body: JSON.stringify(payload),
-  });
-  const text = await res.text();
-  let data: Record<string, unknown> = {};
-  try {
-    data = JSON.parse(text);
-  } catch {
-    return {
-      ok: false as const,
-      status: 502,
-      error: `Jupiter swap non-JSON: ${text.slice(0, 200)}`,
-    };
-  }
-  if (!res.ok || !data.swapTransaction) {
-    return {
-      ok: false as const,
-      status: res.status || 502,
-      error: String(
-        data?.error || data?.message || text.slice(0, 200) || "swap build failed"
-      ),
-      data,
-    };
-  }
-  return {
-    ok: true as const,
-    data: { ...data, legacy: opts.asLegacyTransaction },
-  };
 }
 
 /**
@@ -105,40 +56,32 @@ export async function GET(request: NextRequest) {
     return Response.json({ error: "amount too large" }, { status: 400 });
   }
 
-  const url = new URL(JUP_QUOTE);
-  url.searchParams.set("inputMint", inputMint);
-  url.searchParams.set("outputMint", outputMint);
-  url.searchParams.set("amount", amount);
-  url.searchParams.set("slippageBps", slippageBps);
-  // Prefer simpler routes for embedded wallets
-  url.searchParams.set("maxAccounts", "40");
-
   try {
-    const res = await fetch(url.toString(), {
-      headers: jupHeaders(),
-      cache: "no-store",
-    });
-    const text = await res.text();
-    let data: Record<string, unknown> = {};
-    try {
-      data = JSON.parse(text);
-    } catch {
-      return Response.json(
-        { error: `Jupiter non-JSON: ${text.slice(0, 200)}` },
-        { status: 502 }
-      );
-    }
-    if (!res.ok) {
-      return Response.json(
-        { error: data?.error || data?.message || text.slice(0, 200), data },
-        { status: res.status }
-      );
-    }
-    return Response.json({
-      quote: data,
+    const quoted = await quoteWithShitFallback({
       inputMint,
       outputMint,
       amount,
+      slippageBps,
+    });
+    if (!quoted.ok) {
+      return Response.json(
+        {
+          error: quoted.error,
+          code: quoted.code,
+          hint: quoted.hint,
+          links: quoted.links,
+          data: quoted.data,
+        },
+        { status: quoted.status }
+      );
+    }
+    return Response.json({
+      quote: quoted.quote,
+      inputMint,
+      outputMint,
+      amount,
+      route: quoted.route,
+      warning: quoted.warning,
     });
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 });
@@ -148,7 +91,6 @@ export async function GET(request: NextRequest) {
 /**
  * POST /api/swap
  * Body: { quoteResponse, userPublicKey, asLegacyTransaction? }
- * Builds versioned first; falls back to legacy for wallet prep compatibility.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -164,7 +106,6 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const quoteResponse = body.quoteResponse || body.quote;
     const userPublicKey = String(body.userPublicKey || "");
-    // Default legacy so CloseAccount can be stripped for gas sponsorship
     const preferLegacy = body.asLegacyTransaction !== false;
 
     if (!quoteResponse || !userPublicKey) {
@@ -196,21 +137,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Try preferred format, then alternate (Privy prepare is picky)
-    const order = preferLegacy ? [true, false] : [false, true];
-    let lastErr = "swap build failed";
-    for (const legacy of order) {
-      const built = await jupSwapBuild({
-        quoteResponse,
-        userPublicKey,
-        asLegacyTransaction: legacy,
-      });
-      if (built.ok) {
-        return Response.json(built.data);
-      }
-      lastErr = built.error;
+    const built = await buildSwapWithShitFallback({
+      quoteResponse: quoteResponse as Record<string, unknown>,
+      userPublicKey,
+      preferLegacy,
+    });
+    if (!built.ok) {
+      return Response.json({ error: built.error }, { status: 502 });
     }
-    return Response.json({ error: lastErr }, { status: 502 });
+    return Response.json({
+      ...built.data,
+      legacy: built.legacy,
+      route: built.route,
+    });
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 });
   }

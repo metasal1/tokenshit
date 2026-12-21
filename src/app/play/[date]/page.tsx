@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import {
   formatHourLabel,
-  previousUtcHour,
-  utcHourString,
   getRound,
+  resolveRoundKey,
 } from "@/lib/day-game";
 import { tursoExecute } from "@/lib/turso";
 import { vrfExplorerLinks, type VrfRecord } from "@/lib/day-vrf-links";
@@ -20,16 +20,15 @@ export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ date: string }> };
 
 function resolveKey(raw: string): string {
-  if (raw === "yesterday" || raw === "prev" || raw === "last") {
-    return previousUtcHour(utcHourString());
-  }
-  if (raw === "today" || raw === "now") return utcHourString();
-  return decodeURIComponent(raw);
+  return resolveRoundKey(raw);
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { date } = await params;
   const key = resolveKey(date);
+  if (!key) {
+    return { title: "Round not found", robots: { index: false, follow: false } };
+  }
   return {
     title: `${PLAY_PRODUCT.name} · ${key}`,
     description: `Receipt for ${formatHourLabel(key)}`,
@@ -114,39 +113,44 @@ function VrfSection({ vrf, label }: { vrf: VrfRecord | null; label: string }) {
 export default async function PlayReceiptPage({ params }: Props) {
   const { date: raw } = await params;
   const day = resolveKey(raw);
+  if (!day) notFound();
 
   const round = await getRound(day);
   let hitMeta: { name: string; symbol: string; logo?: string } | null = null;
   let shitMeta: { name: string; symbol: string; logo?: string } | null = null;
-  if (round?.hitAssetId) {
-    const r = await tursoExecute(
-      `SELECT name, symbol, logo FROM day_prices WHERE utc_day=? AND asset_id=? AND phase='close' LIMIT 1`,
-      [day, round.hitAssetId]
-    );
-    if (r.rows[0])
-      hitMeta = {
-        name: String(r.rows[0][0] || ""),
-        symbol: String(r.rows[0][1] || ""),
-        logo:
-          String(r.rows[0][2] || "") ||
-          orbLogo(round.hitAssetId, String(r.rows[0][1] || "")) ||
-          knownLogo(String(r.rows[0][1] || "")),
-      };
+  const [hitPrice, shitPrice] = await Promise.all([
+    round?.hitAssetId
+      ? tursoExecute(
+          `SELECT name, symbol, logo FROM day_prices WHERE utc_day=? AND asset_id=? AND phase='close' LIMIT 1`,
+          [day, round.hitAssetId]
+        )
+      : Promise.resolve(null),
+    round?.shitAssetId
+      ? tursoExecute(
+          `SELECT name, symbol, logo FROM day_prices WHERE utc_day=? AND asset_id=? AND phase='close' LIMIT 1`,
+          [day, round.shitAssetId]
+        )
+      : Promise.resolve(null),
+  ]);
+  if (round?.hitAssetId && hitPrice?.rows[0]) {
+    hitMeta = {
+      name: String(hitPrice.rows[0][0] || ""),
+      symbol: String(hitPrice.rows[0][1] || ""),
+      logo:
+        String(hitPrice.rows[0][2] || "") ||
+        orbLogo(round.hitAssetId, String(hitPrice.rows[0][1] || "")) ||
+        knownLogo(String(hitPrice.rows[0][1] || "")),
+    };
   }
-  if (round?.shitAssetId) {
-    const r = await tursoExecute(
-      `SELECT name, symbol, logo FROM day_prices WHERE utc_day=? AND asset_id=? AND phase='close' LIMIT 1`,
-      [day, round.shitAssetId]
-    );
-    if (r.rows[0])
-      shitMeta = {
-        name: String(r.rows[0][0] || ""),
-        symbol: String(r.rows[0][1] || ""),
-        logo:
-          String(r.rows[0][2] || "") ||
-          orbLogo(round.shitAssetId, String(r.rows[0][1] || "")) ||
-          knownLogo(String(r.rows[0][1] || "")),
-      };
+  if (round?.shitAssetId && shitPrice?.rows[0]) {
+    shitMeta = {
+      name: String(shitPrice.rows[0][0] || ""),
+      symbol: String(shitPrice.rows[0][1] || ""),
+      logo:
+        String(shitPrice.rows[0][2] || "") ||
+        orbLogo(round.shitAssetId, String(shitPrice.rows[0][1] || "")) ||
+        knownLogo(String(shitPrice.rows[0][1] || "")),
+    };
   }
 
   let hitVrf: VrfRecord | null = null;
@@ -161,12 +165,14 @@ export default async function PlayReceiptPage({ params }: Props) {
     }
   }
 
-  const hitX = round?.hitAssetId
-    ? await getAssetX(round.hitAssetId, hitMeta?.symbol)
-    : "";
-  const shitX = round?.shitAssetId
-    ? await getAssetX(round.shitAssetId, shitMeta?.symbol)
-    : "";
+  const [hitX, shitX] = await Promise.all([
+    round?.hitAssetId
+      ? getAssetX(round.hitAssetId, hitMeta?.symbol)
+      : Promise.resolve(""),
+    round?.shitAssetId
+      ? getAssetX(round.shitAssetId, shitMeta?.symbol)
+      : Promise.resolve(""),
+  ]);
   const receiptUrl = `https://tokenshit.com/play/${encodeURIComponent(day)}`;
   const tweetText =
     round?.status === "settled"

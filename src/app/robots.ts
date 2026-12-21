@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 
 /**
  * Robots + AI crawlers. Sitemap at apex.
+ * Google ignores the non-standard Host directive; omit it.
  */
 export default function robots(): MetadataRoute.Robots {
   const disallow = ["/admin", "/api/", "/test"];
@@ -12,7 +13,6 @@ export default function robots(): MetadataRoute.Robots {
         allow: "/",
         disallow,
       },
-      // Explicit allow for major AI crawlers (LLM SEO)
       { userAgent: "GPTBot", allow: "/", disallow },
       { userAgent: "ChatGPT-User", allow: "/", disallow },
       { userAgent: "ClaudeBot", allow: "/", disallow },
@@ -23,6 +23,5 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: "Bingbot", allow: "/", disallow },
     ],
     sitemap: "https://tokenshit.com/sitemap.xml",
-    host: "https://tokenshit.com",
   };
 }
