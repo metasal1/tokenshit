@@ -1,62 +1,20 @@
 import { type NextRequest } from "next/server";
 import {
   BUY_FEE_BPS,
-  JUP_QUOTE,
-  JUP_SWAP,
   SHIT_FEE_ATA,
   SHIT_MINT,
   SOL_MINT,
-  jupHeaders,
 } from "@/lib/buy-fee";
+import {
+  buildSwapWithShitFallback,
+  quoteWithShitFallback,
+} from "@/lib/jup-route";
 import { getClientIp, isSolanaAddress, rateLimitIp } from "@/lib/api-guard";
 
 export const dynamic = "force-dynamic";
 
 const MAX_BUY_LAMPORTS = 50 * 1e9;
 const MIN_BUY_LAMPORTS = 1_000_000;
-
-async function buildSwap(opts: {
-  quoteResponse: unknown;
-  userPublicKey: string;
-  feeAccount?: string | null;
-  asLegacyTransaction: boolean;
-}) {
-  const payload: Record<string, unknown> = {
-    quoteResponse: opts.quoteResponse,
-    userPublicKey: opts.userPublicKey,
-    wrapAndUnwrapSol: true,
-    dynamicComputeUnitLimit: true,
-    prioritizationFeeLamports: 100_000,
-    asLegacyTransaction: opts.asLegacyTransaction,
-  };
-  if (opts.feeAccount) payload.feeAccount = opts.feeAccount;
-
-  const res = await fetch(JUP_SWAP, {
-    method: "POST",
-    headers: jupHeaders(),
-    body: JSON.stringify(payload),
-  });
-  const text = await res.text();
-  let data: Record<string, unknown> = {};
-  try {
-    data = JSON.parse(text);
-  } catch {
-    return {
-      ok: false as const,
-      status: 502,
-      error: `Jupiter swap non-JSON: ${text.slice(0, 200)}`,
-    };
-  }
-  if (!res.ok || !data.swapTransaction) {
-    return {
-      ok: false as const,
-      status: res.status || 502,
-      error: String(data?.error || data?.message || text.slice(0, 200)),
-      data,
-    };
-  }
-  return { ok: true as const, data };
-}
 
 export async function GET(request: NextRequest) {
   const ip = getClientIp(request);
@@ -85,65 +43,53 @@ export async function GET(request: NextRequest) {
   const slippageBps = sp.get("slippageBps") || "150";
   const withFee = sp.get("fee") === "1";
 
-  const url = new URL(JUP_QUOTE);
-  url.searchParams.set("inputMint", SOL_MINT);
-  url.searchParams.set("outputMint", SHIT_MINT);
-  url.searchParams.set("amount", amountLamports);
-  url.searchParams.set("slippageBps", slippageBps);
-  url.searchParams.set("maxAccounts", "40");
-  if (withFee) {
-    url.searchParams.set("platformFeeBps", String(BUY_FEE_BPS));
-  }
-
   try {
-    const res = await fetch(url.toString(), {
-      headers: jupHeaders(),
-      cache: "no-store",
+    let quoted = await quoteWithShitFallback({
+      inputMint: SOL_MINT,
+      outputMint: SHIT_MINT,
+      amount: amountLamports,
+      slippageBps,
+      platformFeeBps: withFee ? BUY_FEE_BPS : undefined,
     });
-    const text = await res.text();
-    let data: Record<string, unknown> = {};
-    try {
-      data = JSON.parse(text);
-    } catch {
-      return Response.json(
-        { error: `Jupiter non-JSON: ${text.slice(0, 200)}` },
-        { status: 502 }
-      );
-    }
-    if (!res.ok) {
-      if (withFee) {
-        const u2 = new URL(JUP_QUOTE);
-        u2.searchParams.set("inputMint", SOL_MINT);
-        u2.searchParams.set("outputMint", SHIT_MINT);
-        u2.searchParams.set("amount", amountLamports);
-        u2.searchParams.set("slippageBps", slippageBps);
-        u2.searchParams.set("maxAccounts", "40");
-        const r2 = await fetch(u2.toString(), {
-          headers: jupHeaders(),
-          cache: "no-store",
+    if (!quoted.ok && withFee) {
+      quoted = await quoteWithShitFallback({
+        inputMint: SOL_MINT,
+        outputMint: SHIT_MINT,
+        amount: amountLamports,
+        slippageBps,
+      });
+      if (quoted.ok) {
+        return Response.json({
+          quote: quoted.quote,
+          feeBps: 0,
+          feeAccount: null,
+          inputMint: SOL_MINT,
+          outputMint: SHIT_MINT,
+          route: quoted.route,
+          warning: quoted.warning,
         });
-        const d2 = await r2.json();
-        if (r2.ok) {
-          return Response.json({
-            quote: d2,
-            feeBps: 0,
-            feeAccount: null,
-            inputMint: SOL_MINT,
-            outputMint: SHIT_MINT,
-          });
-        }
       }
+    }
+    if (!quoted.ok) {
       return Response.json(
-        { error: data?.error || data?.message || text.slice(0, 200), data },
-        { status: res.status }
+        {
+          error: quoted.error,
+          code: quoted.code,
+          hint: quoted.hint,
+          links: quoted.links,
+          data: quoted.data,
+        },
+        { status: quoted.status }
       );
     }
     return Response.json({
-      quote: data,
+      quote: quoted.quote,
       feeBps: withFee ? BUY_FEE_BPS : 0,
       feeAccount: withFee ? SHIT_FEE_ATA : null,
       inputMint: SOL_MINT,
       outputMint: SHIT_MINT,
+      route: quoted.route,
+      warning: quoted.warning,
     });
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 });
@@ -195,46 +141,25 @@ export async function POST(request: NextRequest) {
       body.fee === 1 ||
       (body.feeBps != null && Number(body.feeBps) > 0);
 
-    const feeAccount = useFee ? body.feeAccount || SHIT_FEE_ATA : null;
-    // Prefer legacy first so we can strip CloseAccount before Privy sponsor
-    for (const legacy of [true, false]) {
-      const built = await buildSwap({
-        quoteResponse,
-        userPublicKey,
-        feeAccount,
-        asLegacyTransaction: legacy,
-      });
-      if (built.ok) {
-        return Response.json({
-          ...built.data,
-          feeBps: useFee ? BUY_FEE_BPS : 0,
-          feeAccount: useFee ? SHIT_FEE_ATA : null,
-          legacy,
-        });
-      }
-      // fee account often fails — retry without fee
-      if (useFee) {
-        const bare = await buildSwap({
-          quoteResponse,
-          userPublicKey,
-          feeAccount: null,
-          asLegacyTransaction: legacy,
-        });
-        if (bare.ok) {
-          return Response.json({
-            ...bare.data,
-            feeBps: 0,
-            feeAccount: null,
-            legacy,
-          });
-        }
-      }
+    const built = await buildSwapWithShitFallback({
+      quoteResponse: quoteResponse as Record<string, unknown>,
+      userPublicKey,
+      feeAccount: useFee ? body.feeAccount || SHIT_FEE_ATA : null,
+      preferLegacy: true,
+    });
+    if (!built.ok) {
+      return Response.json(
+        { error: built.error || "Could not build buy transaction — try again" },
+        { status: built.status }
+      );
     }
-
-    return Response.json(
-      { error: "Could not build buy transaction — try again" },
-      { status: 502 }
-    );
+    return Response.json({
+      ...built.data,
+      feeBps: useFee && built.data.feeAccount !== null ? BUY_FEE_BPS : 0,
+      feeAccount: useFee ? SHIT_FEE_ATA : null,
+      legacy: built.legacy,
+      route: built.route,
+    });
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 500 });
   }

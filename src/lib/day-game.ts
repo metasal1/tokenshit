@@ -99,6 +99,48 @@ export function previousUtcHour(hourKey: string): string {
   return utcHourString(new Date(t));
 }
 
+/** Strict UTC hour key: YYYY-MM-DDTHH with a real calendar date and hour 00-23. */
+export function isHourKey(raw: string): boolean {
+  const s = String(raw || "").trim();
+  if (!/^[\x20-\x7E]+$/.test(s)) return false;
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2})$/.exec(s);
+  if (!m) return false;
+  const hh = Number(m[2]);
+  if (!Number.isInteger(hh) || hh < 0 || hh > 23) return false;
+  const t = Date.parse(`${m[1]}T${m[2]}:00:00.000Z`);
+  if (!Number.isFinite(t)) return false;
+  return utcHourString(new Date(t)) === s;
+}
+
+/** Legacy daily rounds used YYYY-MM-DD before the hourly migration. */
+export function isLegacyDayKey(raw: string): boolean {
+  const s = String(raw || "").trim();
+  if (!/^[\x20-\x7E]+$/.test(s)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const t = Date.parse(`${s}T00:00:00.000Z`);
+  if (!Number.isFinite(t)) return false;
+  return new Date(t).toISOString().slice(0, 10) === s;
+}
+
+export function isValidRoundKey(raw: string): boolean {
+  return isHourKey(raw) || isLegacyDayKey(raw);
+}
+
+/** Aliases used by receipt URLs. Returns "" when the key is junk. */
+export function resolveRoundKey(raw: string): string {
+  let decoded = String(raw || "").trim();
+  try {
+    decoded = decodeURIComponent(decoded);
+  } catch {
+    return "";
+  }
+  if (decoded === "today" || decoded === "now") return utcHourString();
+  if (decoded === "yesterday" || decoded === "prev" || decoded === "last") {
+    return previousUtcHour(utcHourString());
+  }
+  return isValidRoundKey(decoded) ? decoded : "";
+}
+
 /** Consecutive Play hours ending at hourKey (this hour first). */
 export async function playStreakHours(
   wallet: string,
@@ -241,6 +283,9 @@ export async function ensureDayGameSchema() {
 }
 
 export async function ensureRound(utcDay: string) {
+  if (!isValidRoundKey(utcDay)) {
+    throw new Error(`invalid round key: ${String(utcDay).slice(0, 80)}`);
+  }
   await ensureDayGameSchema();
   await tursoExecute(
     `INSERT OR IGNORE INTO day_rounds (utc_day, status) VALUES (?, 'open')`,
@@ -356,13 +401,14 @@ export async function getWalletShitUi(wallet: string): Promise<number> {
   }
 }
 
-/** Normalize hour key so leftover date-only rows never leak into the next hour. */
+/**
+ * Normalize hour key so leftover date-only rows never leak into the next hour.
+ * Invalid / junk strings return "" instead of silently mapping to the current hour.
+ */
 export function normalizeHourKey(raw: string): string {
   const s = String(raw || "").trim();
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(s)) return s;
-  const t = Date.parse(s.includes("T") ? (s.endsWith("Z") ? s : s + "Z") : s + "T00:00:00.000Z");
-  if (Number.isFinite(t)) return utcHourString(new Date(t));
-  return utcHourString();
+  if (isHourKey(s) || isLegacyDayKey(s)) return s;
+  return "";
 }
 
 export async function countWalletPicks(
@@ -370,6 +416,7 @@ export async function countWalletPicks(
   wallet: string
 ): Promise<number> {
   const hour = normalizeHourKey(utcDay);
+  if (!hour) return 0;
   const r = await tursoExecute(
     `SELECT COUNT(*) FROM day_stakes
      WHERE utc_day = ? AND lower(wallet) = lower(?)`,
@@ -384,6 +431,7 @@ export async function countWalletSidePicks(
   side: DaySide
 ): Promise<number> {
   const hour = normalizeHourKey(utcDay);
+  if (!hour) return 0;
   const r = await tursoExecute(
     `SELECT COUNT(*) FROM day_stakes
      WHERE utc_day = ? AND lower(wallet) = lower(?) AND side = ?`,
@@ -427,6 +475,9 @@ export async function snapshotPrices(
   utcDay: string,
   phase: "open" | "close"
 ): Promise<number> {
+  if (!isValidRoundKey(utcDay)) {
+    throw new Error(`invalid round key: ${String(utcDay).slice(0, 80)}`);
+  }
   await ensureRound(utcDay);
 
   // OPEN must freeze once: re-running hourly must NOT overwrite hour baseline
@@ -507,7 +558,8 @@ export async function snapshotPrices(
 }
 
 export async function getRound(utcDay: string) {
-  await ensureRound(utcDay);
+  if (!isValidRoundKey(utcDay)) return null;
+  await ensureDayGameSchema();
   const r = await tursoExecute(
     `SELECT utc_day, status, hit_pot, shit_pot, open_snap_at, close_snap_at,
             settled_at, hit_asset_id, shit_asset_id, hit_pct, shit_pct,
@@ -621,6 +673,32 @@ export async function listPastWinners(
   );
 
   const { vrfPrimaryLink } = await import("@/lib/day-vrf-links");
+  const hours = [
+    ...new Set(r.rows.map((row) => String(row[0] || "")).filter(Boolean)),
+  ];
+  const priceMap = new Map<string, { name: string; symbol: string; logo: string }>();
+  if (hours.length) {
+    const ph = hours.map(() => "?").join(",");
+    const prices = await tursoExecute(
+      `SELECT utc_day, asset_id, name, symbol, logo, phase FROM day_prices
+       WHERE utc_day IN (${ph})`,
+      hours
+    );
+    for (const prow of prices.rows) {
+      const hour = String(prow[0] || "");
+      const assetId = String(prow[1] || "");
+      const phase = String(prow[5] || "");
+      const key = `${hour}|${assetId}`;
+      const prev = priceMap.get(key);
+      if (!prev || phase === "close") {
+        priceMap.set(key, {
+          name: String(prow[2] || ""),
+          symbol: String(prow[3] || ""),
+          logo: String(prow[4] || ""),
+        });
+      }
+    }
+  }
   const out: PastWinner[] = [];
   for (const row of r.rows) {
     const hour = String(row[0]);
@@ -629,17 +707,11 @@ export async function listPastWinners(
     let symbol = "";
     let logo = "";
     if (assetId) {
-      const m = await tursoExecute(
-        `SELECT name, symbol, logo FROM day_prices
-         WHERE utc_day = ? AND asset_id = ?
-         ORDER BY CASE phase WHEN 'close' THEN 0 ELSE 1 END
-         LIMIT 1`,
-        [hour, assetId]
-      );
-      if (m.rows[0]) {
-        name = String(m.rows[0][0] || "");
-        symbol = String(m.rows[0][1] || "");
-        logo = String(m.rows[0][2] || "");
+      const metaPx = priceMap.get(`${hour}|${assetId}`);
+      if (metaPx) {
+        name = metaPx.name;
+        symbol = metaPx.symbol;
+        logo = metaPx.logo;
       }
     }
     let vrf = null;
@@ -718,6 +790,111 @@ export async function listPastWinners(
     });
   }
   return out;
+}
+
+/**
+ * Idempotent cleanup for past open rounds and junk utc_day values.
+ * Does not settle the current hour or the hour the cadence cron is closing.
+ * Historical stakes are preserved. Empty stale rounds can be archived.
+ * Staked stale rounds are left open and reported — they must not be
+ * settled, forfeited, or paid from live prices without explicit review.
+ */
+export async function sweepStaleDayRounds(opts?: {
+  limit?: number;
+}): Promise<{
+  junkDeleted: number;
+  emptyClosed: number;
+  staleHeld: string[];
+  skipped: string[];
+}> {
+  await ensureDayGameSchema();
+  const nowHour = utcHourString();
+  const prevHour = previousUtcHour(nowHour);
+  const limit = Math.min(80, Math.max(1, opts?.limit ?? 40));
+  const skipped: string[] = [];
+  const staleHeld: string[] = [];
+  let junkDeleted = 0;
+  let emptyClosed = 0;
+
+  const all = await tursoExecute(
+    `SELECT utc_day, status FROM day_rounds ORDER BY utc_day ASC`,
+    []
+  );
+
+  for (const row of all.rows) {
+    const key = row[0] == null ? "" : String(row[0]);
+    const status = String(row[1] || "");
+    if (!isValidRoundKey(key)) {
+      const stakes =
+        row[0] == null
+          ? await tursoExecute(
+              `SELECT COUNT(*) FROM day_stakes WHERE utc_day IS NULL OR utc_day = ''`,
+              []
+            )
+          : await tursoExecute(
+              `SELECT COUNT(*) FROM day_stakes WHERE utc_day = ?`,
+              [key]
+            );
+      const n = Number(stakes.rows[0]?.[0] || 0);
+      if (n > 0) {
+        skipped.push(key || "(null)");
+        continue;
+      }
+      if (row[0] == null) {
+        await tursoExecute(
+          `DELETE FROM day_prices WHERE utc_day IS NULL OR utc_day = ''`,
+          []
+        );
+        await tursoExecute(
+          `DELETE FROM day_rounds WHERE utc_day IS NULL OR utc_day = ''`,
+          []
+        );
+      } else {
+        await tursoExecute(`DELETE FROM day_prices WHERE utc_day = ?`, [key]);
+        await tursoExecute(`DELETE FROM day_rounds WHERE utc_day = ?`, [key]);
+      }
+      junkDeleted++;
+      continue;
+    }
+
+    if (status !== "open") continue;
+    if (key === nowHour || key === prevHour) continue;
+    if (isHourKey(key) && key > prevHour) continue;
+
+    const stakes = await tursoExecute(
+      `SELECT COUNT(*) FROM day_stakes WHERE utc_day = ?`,
+      [key]
+    );
+    const n = Number(stakes.rows[0]?.[0] || 0);
+    if (n > 0) {
+      staleHeld.push(key);
+      continue;
+    }
+    if (emptyClosed >= limit) continue;
+
+    const meta = JSON.stringify({
+      staleClosed: true,
+      reason: "empty_past_round",
+      closedAt: new Date().toISOString(),
+      stakeCount: 0,
+    });
+    await tursoExecute(
+      `UPDATE day_rounds
+       SET status = 'settled',
+           settled_at = COALESCE(settled_at, datetime('now')),
+           hit_prize = COALESCE(hit_prize, 0),
+           shit_prize = COALESCE(shit_prize, 0),
+           meta = CASE
+             WHEN meta IS NULL OR meta = '' THEN ?
+             ELSE meta
+           END
+       WHERE utc_day = ? AND status = 'open'`,
+      [meta, key]
+    );
+    emptyClosed++;
+  }
+
+  return { junkDeleted, emptyClosed, staleHeld, skipped };
 }
 
 export type PeriodKey = "hour" | "day" | "week";
@@ -1136,8 +1313,11 @@ export async function recordStake(opts: {
   if (!DAY_GAME_ENABLED) {
     return { ok: false, error: "Day game paused", status: 503 };
   }
-  await ensureRound(opts.utcDay);
   const hour = FREE_PLAY ? normalizeHourKey(opts.utcDay) : opts.utcDay;
+  if (!hour || !isValidRoundKey(hour)) {
+    return { ok: false, error: "invalid round key", status: 400 };
+  }
+  await ensureRound(hour);
   const round = await getRound(hour);
   if (!round || round.status !== "open") {
     return { ok: false, error: "Round not open for play", status: 400 };
@@ -1830,6 +2010,7 @@ export async function settleDay(
   result?: Record<string, unknown>;
 }> {
   if (!DAY_GAME_ENABLED) return { ok: false, error: "Day game paused" };
+  if (!isValidRoundKey(utcDay)) return { ok: false, error: "invalid round key" };
   await ensureRound(utcDay);
   const round = await getRound(utcDay);
   if (!round) return { ok: false, error: "no round" };

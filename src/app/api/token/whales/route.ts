@@ -13,6 +13,7 @@ import {
   WHALE_TRADES_WORKER,
 } from "@/lib/whales";
 import { reverseWalletNames } from "@/lib/name-reverse";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export const dynamic = "force-dynamic";
 
@@ -46,10 +47,27 @@ type HolderRow = {
   firstAcquiredTs: number | null;
 };
 
+function scheduleBackground(task: Promise<unknown>) {
+  try {
+    const ctx = getCloudflareContext().ctx as {
+      waitUntil?: (p: Promise<unknown>) => void;
+    };
+    if (typeof ctx?.waitUntil === "function") {
+      ctx.waitUntil(task);
+      return;
+    }
+  } catch {
+    /* not on CF */
+  }
+  void task;
+}
+
 async function rpc(
   method: string,
   params: unknown
 ): Promise<unknown> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8_000);
   const res = await fetch(HELIUS, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -60,7 +78,9 @@ async function rpc(
       params: Array.isArray(params) ? params : params,
     }),
     cache: "no-store",
+    signal: ctrl.signal,
   });
+  clearTimeout(timer);
   const json = (await res.json()) as {
     result?: unknown;
     error?: { message?: string };
@@ -179,7 +199,7 @@ async function enrichHolding(
     u.searchParams.set("wallet", owner);
     u.searchParams.set("amount", String(Math.floor(amount)));
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 8000);
+    const t = setTimeout(() => ctrl.abort(), 2500);
     const res = await fetch(u.toString(), {
       signal: ctrl.signal,
       cache: "no-store",
@@ -367,7 +387,7 @@ async function fetchWhalesFresh(limit: number): Promise<{
   const [nameMap] = await Promise.all([
     reverseWalletNames(nameTargets, {
       concurrency: 10,
-      timeoutMs: 2500,
+      timeoutMs: 1500,
     }).catch(() => new Map()),
     Promise.all(
       enrichTargets.map(async (h) => {
@@ -445,12 +465,39 @@ export async function GET(request: Request) {
 
     if (!force) {
       const cached = await readJsonCache();
-      if (cached && Date.now() - cached.at < CACHE_TTL_MS && cached.payload) {
+      if (cached?.payload) {
+        const age = Date.now() - cached.at;
+        if (age >= CACHE_TTL_MS) {
+          scheduleBackground(
+            fetchWhalesFresh(limit)
+              .then(async (data) => {
+                const payload = {
+                  ok: true,
+                  mint: SHIT_MINT,
+                  symbol: SHIT_SYMBOL,
+                  decimals: SHIT_DECIMALS,
+                  supply: data.supply,
+                  holders: data.holders,
+                  movements: data.movements,
+                  updatedAt: data.updatedAt,
+                  you: null,
+                  treasury: TREASURY_ADDRESS,
+                  pool: WHALE_POOL,
+                };
+                await writeJsonCache(payload);
+              })
+              .catch(() => {})
+          );
+        }
         return Response.json(
-          { ...(cached.payload as object), source: "cache" },
+          {
+            ...(cached.payload as object),
+            source: age < CACHE_TTL_MS ? "cache" : "stale",
+          },
           {
             headers: {
-              "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
+              "Cache-Control":
+                "public, s-maxage=60, stale-while-revalidate=600",
             },
           }
         );

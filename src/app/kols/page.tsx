@@ -22,8 +22,10 @@ function fmtFollowers(n: number | null | undefined): string {
 }
 
 export default async function KolsPage() {
-  const approvedRaw = await listApprovedKols(150).catch(() => []);
-  const pendingRaw = await listKolNominations({ status: 'pending', limit: 50 }).catch(() => []);
+  const [approvedRaw, pendingRaw] = await Promise.all([
+    listApprovedKols(150).catch(() => []),
+    listKolNominations({ status: "pending", limit: 50 }).catch(() => []),
+  ]);
 
   // Prefer pending for swipe deck so users are recommending/vouching on nominees
   const deckSource = pendingRaw.length > 0 ? pendingRaw : approvedRaw;

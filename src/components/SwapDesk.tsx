@@ -120,6 +120,7 @@ export default function SwapDesk({ embedded = false }: { embedded?: boolean } = 
   const [quoteIn, setQuoteIn] = useState<number | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteErr, setQuoteErr] = useState<string | null>(null);
+  const [quoteWarn, setQuoteWarn] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [sig, setSig] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -231,10 +232,14 @@ export default function SwapDesk({ embedded = false }: { embedded?: boolean } = 
     }
     setQuoteLoading(true);
     setQuoteErr(null);
+    setQuoteWarn(null);
     try {
       let data: {
         quote?: { outAmount?: string; inAmount?: string };
         error?: string;
+        hint?: string;
+        warning?: string;
+        links?: { jupiter?: string; dexscreener?: string; raydium?: string };
       } = {};
       let res: Response;
 
@@ -255,11 +260,14 @@ export default function SwapDesk({ embedded = false }: { embedded?: boolean } = 
       if (!res.ok || !data.quote?.outAmount) {
         setQuoteOut(null);
         setQuoteIn(null);
+        setQuoteWarn(null);
         setQuoteErr(
-          typeof data.error === "string" ? data.error : "No route for this size"
+          [data.error, data.hint].filter((s) => typeof s === "string" && s).join(" ") ||
+            "No route for this size"
         );
         return;
       }
+      setQuoteWarn(typeof data.warning === "string" ? data.warning : null);
       setQuoteOut(Number(data.quote.outAmount) / 10 ** getDec);
       setQuoteIn(
         data.quote.inAmount
@@ -631,6 +639,9 @@ export default function SwapDesk({ embedded = false }: { embedded?: boolean } = 
           </div>
           {quoteErr && (
             <p className="text-[11px] text-amber-400/90">{quoteErr}</p>
+          )}
+          {quoteWarn && !quoteErr && (
+            <p className="text-[11px] text-amber-400/90">{quoteWarn}</p>
           )}
         </div>
 

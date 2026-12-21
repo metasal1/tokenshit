@@ -71,11 +71,11 @@ export default function PwaBootSplash() {
           draggable={false}
         />
 
-        <h1 className="font-monoton text-3xl sm:text-4xl leading-none tracking-wide">
+        <p className="font-monoton text-3xl sm:text-4xl leading-none tracking-wide">
           <span className="neon-text">TOKEN</span>
           <span className="neon-dollar">$</span>
           <span className="neon-text">HIT</span>
-        </h1>
+        </p>
 
         <p className="text-[11px] sm:text-xs text-zinc-500 text-center max-w-xs font-orbitron uppercase tracking-[0.14em]">
           Every token is shit until proven otherwise
