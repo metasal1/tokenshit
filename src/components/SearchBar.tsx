@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { isSolanaMint } from "@/lib/lists";
+import { TokenMark } from "@/components/TokenMark";
 
 interface Result {
   assetId: string;
@@ -168,18 +169,14 @@ export default function SearchBar({ big = false }: { big?: boolean }) {
               onClick={() => setOpen(false)}
               className="flex items-center gap-3 px-4 py-3 hover:bg-zinc-900 transition-colors border-b border-border last:border-0"
             >
-              {r.logo ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={r.logo}
-                  alt={r.symbol}
-                  className="h-8 w-8 rounded-full bg-zinc-800"
-                />
-              ) : (
-                <div className="h-8 w-8 rounded-full bg-zinc-800 flex items-center justify-center text-xs font-bold text-zinc-400">
-                  {r.symbol?.slice(0, 2)}
-                </div>
-              )}
+              <TokenMark
+                logo={r.logo}
+                symbol={r.symbol}
+                mint={r.mint}
+                assetId={r.assetId}
+                size={32}
+                href={null}
+              />
               <div className="min-w-0 text-left">
                 <div className="font-medium text-foreground truncate">{r.name}</div>
                 <div className="text-xs text-zinc-500">

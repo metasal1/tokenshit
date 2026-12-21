@@ -10,7 +10,7 @@
  *   5. Tokens.xyz market (last — often stale 1h)
  */
 import { apiFetch } from "@/lib/api";
-import { orbLogo } from "@/lib/asset-logos";
+import { repairLogoUrl } from "@/lib/token-logos";
 import {
   fetchPythUsdBySymbols,
   HOUR_BOARD_SYMBOLS,
@@ -264,7 +264,7 @@ export async function fetchMajorsUniverse(): Promise<PriceHint[]> {
       assetId,
       symbol,
       name: rowName(row as never) || assetId,
-      logo: orbLogo(mint, symbol) || logo || "",
+      logo: repairLogoUrl(logo, { mint, symbol, assetId }),
       mint,
       coinId,
       fallbackPrice: fallback > 0 ? fallback : 0,
@@ -408,11 +408,14 @@ export async function priceAssetById(
       assetId: id,
       symbol: String(a.symbol || pv.symbol || ""),
       name: String(a.name || pv.name || a.symbol || id),
-      logo: String(
-        a.imageUrl ||
-          (market.logoURI as string) ||
-          (a as { logo?: string }).logo ||
-          ""
+      logo: repairLogoUrl(
+        String(
+          a.imageUrl ||
+            (market.logoURI as string) ||
+            (a as { logo?: string }).logo ||
+            ""
+        ),
+        { mint, symbol: String(a.symbol || pv.symbol || ""), assetId: id }
       ),
       mint,
       coinId,

@@ -1,8 +1,26 @@
 /**
  * Durable asset logos for Play bags.
- * Prefer stored Turso cache → known CDN map → empty.
+ * Prefer stored Turso cache → GCS mint art → known CDN map → empty.
+ * Cached orbmarkets.io URLs are rewritten on read and never written back.
  */
 import { tursoExecute } from "@/lib/turso";
+import {
+  gcsSolanaLogo,
+  isUsableLogoUrl,
+  knownLogo,
+  knownLogoEntries,
+  repairLogoUrl,
+} from "@/lib/token-logos";
+
+export {
+  gcsSolanaLogo,
+  isOrbLogoUrl,
+  isUsableLogoUrl,
+  knownLogo,
+  logoCandidates,
+  mintFromOrbLogoUrl,
+  repairLogoUrl,
+} from "@/lib/token-logos";
 
 let schemaReady = false;
 
@@ -22,119 +40,13 @@ export async function ensureLogoSchema() {
   schemaReady = true;
 }
 
-const SIMPLR =
-  "https://cdn.jsdelivr.net/gh/simplr-sh/coin-logos/images";
-
-const WSOL = "So11111111111111111111111111111111111111112";
-
-/** Official on-chain Solana logos via Orb. */
-export function orbLogo(
-  mint?: string | null,
-  symbol?: string | null
-): string {
-  let m = (mint || "").trim();
-  if (!m && (symbol || "").toUpperCase() === "SOL") m = WSOL;
-  if (m.length < 32) return "";
-  return `https://orbmarkets.io/token/${m}/logo`;
-}
-
-/** CoinGecko id → logo via simplr CDN (no rate limit / bandwidth). */
-function cg(id: string): string {
-  return `${SIMPLR}/${id}/standard.png`;
-}
-
-/**
- * Full board + common majors symbol → logo URL.
- * Prefer simplr-sh (16k coins). Spot icons only where simpler.
- */
-const KNOWN: Record<string, string> = {
-  SOL: cg("solana"),
-  BTC: cg("bitcoin"),
-  ETH: cg("ethereum"),
-  BNB: cg("binancecoin"),
-  AVAX: cg("avalanche-2"),
-  SUI: cg("sui"),
-  NEAR: cg("near"),
-  AAVE: cg("aave"),
-  UNI: cg("uniswap"),
-  LINK: cg("chainlink"),
-  DOGE: cg("dogecoin"),
-  WIF: cg("dogwifcoin"),
-  JUP: cg("jupiter-exchange-solana"),
-  JTO: cg("jito-governance-token"),
-  RENDER: cg("render-token"),
-  RNDR: cg("render-token"),
-  INJ: cg("injective-protocol"),
-  TIA: cg("celestia"),
-  SEI: cg("sei-network"),
-  APT: cg("aptos"),
-  OP: cg("optimism"),
-  ARB: cg("arbitrum"),
-  POL: cg("polygon-ecosystem-token"),
-  MATIC: cg("matic-network"),
-  ATOM: cg("cosmos"),
-  DOT: cg("polkadot"),
-  LTC: cg("litecoin"),
-  XRP: cg("ripple"),
-  RIPPLE: cg("ripple"),
-  TON: cg("the-open-network"),
-  TRX: cg("tron"),
-  ADA: cg("cardano"),
-  HYPE: cg("hyperliquid"),
-  TAO: cg("bittensor"),
-  ZEC: cg("zcash"),
-  ENA: cg("ethena"),
-  PEPE: cg("pepe"),
-  BONK: cg("bonk"),
-  PYTH: cg("pyth-network"),
-  MSOL: cg("msol"),
-  JITOSOL: cg("jito-staked-sol"),
-  JitoSOL: cg("jito-staked-sol"),
-  W: cg("wormhole"),
-  WETH: cg("weth"),
-  USDC: cg("usd-coin"),
-  USDT: cg("tether"),
-  WBTC: cg("wrapped-bitcoin"),
-  XSGD: cg("xsgd"),
-  STETH: cg("staked-ether"),
-  HBAR: cg("hedera-hashgraph"),
-  FIL: cg("filecoin"),
-  ICP: cg("internet-computer"),
-  IMX: cg("immutable-x"),
-  MKR: cg("maker"),
-  CRV: cg("curve-dao-token"),
-  LDO: cg("lido-dao"),
-  GRT: cg("the-graph"),
-  FET: cg("fetch-ai"),
-  ONDO: cg("ondo-finance"),
-  S: cg("sonic-3"),
-  FARTCOIN: cg("fartcoin"),
-  PENGU: cg("pudgy-penguins"),
-  TRUMP: cg("official-trump"),
-  VIRTUAL: cg("virtual-protocol"),
-  AI16Z: cg("ai16z"),
-  GOAT: cg("goatseus-maximus"),
-  ARX: cg("arcium"),
-  BLEND: cg("fluent"),
-  FLUENT: cg("fluent"),
-};
-
-export function knownLogo(symbol: string | null | undefined): string {
-  if (!symbol) return "";
-  const s = symbol.toUpperCase().replace(/^\$/, "").trim();
-  if (KNOWN[s]) return KNOWN[s]!;
-  // case variants already uppercased
-  if (s === "JITOSOL") return KNOWN.JITOSOL!;
-  return "";
-}
-
 /** All known symbol keys (for seeding). */
 export function allKnownLogoRows(): Array<{
   assetId: string;
   symbol: string;
   logo: string;
 }> {
-  return Object.entries(KNOWN).map(([symbol, logo]) => ({
+  return knownLogoEntries().map(([symbol, logo]) => ({
     assetId: symbol.toLowerCase(),
     symbol,
     logo,
@@ -144,9 +56,16 @@ export function allKnownLogoRows(): Array<{
 export async function upsertAssetLogos(
   rows: Array<{ assetId: string; symbol?: string; logo?: string | null }>
 ): Promise<void> {
-  const clean = rows.filter(
-    (r) => r.assetId && r.logo && String(r.logo).startsWith("http")
-  );
+  const clean = rows
+    .map((r) => ({
+      assetId: r.assetId,
+      symbol: r.symbol,
+      logo: repairLogoUrl(r.logo, {
+        symbol: r.symbol,
+        assetId: r.assetId,
+      }),
+    }))
+    .filter((r) => r.assetId && r.logo && isUsableLogoUrl(r.logo));
   if (!clean.length) return;
   await ensureLogoSchema();
   const now = new Date().toISOString();
@@ -183,6 +102,14 @@ export async function seedKnownLogos(): Promise<void> {
   await upsertAssetLogos(allKnownLogoRows());
 }
 
+function storedLogo(
+  logo: string,
+  symbol: string,
+  assetId: string
+): string {
+  return repairLogoUrl(logo, { symbol, assetId });
+}
+
 export async function loadLogoMaps(opts: {
   assetIds: string[];
   symbols: string[];
@@ -191,7 +118,7 @@ export async function loadLogoMaps(opts: {
   const bySym = new Map<string, string>();
 
   // Always load known first so we never show blank for board bags
-  for (const [sym, logo] of Object.entries(KNOWN)) {
+  for (const [sym, logo] of knownLogoEntries()) {
     bySym.set(sym, logo);
     byId.set(sym.toLowerCase(), logo);
   }
@@ -211,7 +138,11 @@ export async function loadLogoMaps(opts: {
       );
       for (const row of r.rows) {
         const id = String(row[0] || "");
-        const logo = String(row[1] || "");
+        const logo = storedLogo(
+          String(row[1] || ""),
+          String(row[2] || ""),
+          id
+        );
         const sym = String(row[2] || "").toUpperCase();
         // Prefer non-empty stored (often better txyz/arweave art) over generic
         if (id && logo) byId.set(id, logo);
@@ -226,7 +157,11 @@ export async function loadLogoMaps(opts: {
       );
       for (const row of r.rows) {
         const id = String(row[0] || "");
-        const logo = String(row[1] || "");
+        const logo = storedLogo(
+          String(row[1] || ""),
+          String(row[2] || ""),
+          id
+        );
         const sym = String(row[2] || "").toUpperCase();
         if (id && logo) byId.set(id, logo);
         if (sym && logo) bySym.set(sym, logo);
@@ -254,12 +189,17 @@ export function resolveLogo(
   maps: { byId: Map<string, string>; bySym: Map<string, string> },
   mint?: string | null
 ): string {
-  const orb = orbLogo(mint, symbol);
-  if (orb) return orb;
-  if (current && String(current).startsWith("http") && !/jsdelivr|coingecko/i.test(String(current)))
+  if (
+    current &&
+    isUsableLogoUrl(current) &&
+    !/jsdelivr|coingecko/i.test(String(current))
+  ) {
     return String(current);
-  const orbFromCurrent = orbLogo(current);
-  if (orbFromCurrent) return orbFromCurrent;
+  }
+  const gcs = gcsSolanaLogo(mint, symbol);
+  if (gcs) return gcs;
+  const repaired = repairLogoUrl(current, { mint, symbol, assetId });
+  if (repaired) return repaired;
   const sym = (symbol || "").toUpperCase();
   return (
     maps.byId.get(assetId) ||

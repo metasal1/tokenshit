@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import { logoCandidates, repairLogoUrl } from "@/lib/token-logos";
 
 const HELIUS_RPC =
   process.env.HELIUS_RPC_URL ||
@@ -39,14 +40,18 @@ function metaFromRow(a: any, assetId: string): AssetMeta | null {
   const symbol = String(
     a.symbol || a.profile?.symbol || pv.symbol || pv.name || ""
   ).trim();
-  const logo = String(
-    a.imageUrl ||
-      a.logo ||
-      market.logoURI ||
-      a.profile?.logo ||
-      pv.imageUrl ||
-      ""
-  ).trim();
+  const mint = String(pv.mint || a.mint || "").trim() || null;
+  const logo = repairLogoUrl(
+    String(
+      a.imageUrl ||
+        a.logo ||
+        market.logoURI ||
+        a.profile?.logo ||
+        pv.imageUrl ||
+        ""
+    ).trim(),
+    { mint, symbol, assetId }
+  );
 
   // Reject parent SOL bleed when looking up solana-<mint>
   const id = String(a.assetId || a.id || "");
@@ -96,13 +101,16 @@ async function heliusMeta(mint: string): Promise<AssetMeta | null> {
       "";
     const dex = `https://dd.dexscreener.com/ds-data/tokens/solana/${mint}.png`;
     if (!name && !symbol) return null;
-    const candidates = [dex, typeof logo === "string" ? logo : ""].filter(
-      Boolean
-    ) as string[];
+    const candidates = logoCandidates({
+      logo: typeof logo === "string" ? logo : dex,
+      mint,
+      symbol,
+    });
+    if (dex && !candidates.includes(dex)) candidates.push(dex);
     return {
       name: name || symbol || mint.slice(0, 8),
       symbol: symbol || name.slice(0, 8) || "",
-      logo: dex,
+      logo: candidates[0] || dex,
       logoCandidates: candidates,
     };
   } catch {
@@ -131,7 +139,10 @@ export async function resolveAssetMeta(assetId: string): Promise<AssetMeta> {
   const fallback: AssetMeta = {
     name: shortId(assetId),
     symbol: "",
-    logo: "",
+    logo: repairLogoUrl("", {
+      mint: extractMint(assetId),
+      assetId,
+    }),
   };
 
   // 1) Tokens.xyz asset by id — prefer primaryVariant for composite ids

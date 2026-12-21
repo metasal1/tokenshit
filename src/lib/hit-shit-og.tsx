@@ -15,6 +15,7 @@ import {
 import { KOL_OG_ASSETS } from "@/lib/kol-og-assets";
 import { BRAND } from "@/lib/brand";
 import { extractMint, resolveAssetMeta } from "@/lib/resolveMeta";
+import { gcsSolanaLogo, isUsableLogoUrl } from "@/lib/token-logos";
 
 export type HitShitSide = "hit" | "shit";
 
@@ -197,6 +198,7 @@ export async function resolveTokenForHitShitOg(
   const mint = extractMint(raw) || extractMint(`solana-${raw}`);
   if (mint) {
     logoUrls.unshift(
+      gcsSolanaLogo(mint),
       `https://dd.dexscreener.com/ds-data/tokens/solana/${mint}.png`,
       `https://cdn.jsdelivr.net/gh/solana-labs/token-list@main/assets/mainnet/${mint}/logo.png`
     );
@@ -234,7 +236,7 @@ export async function resolveTokenForHitShitOg(
   }
 
   let logoDataUrl: string | null = null;
-  for (const u of [...new Set(logoUrls.filter(Boolean))]) {
+  for (const u of [...new Set(logoUrls.filter((x) => isUsableLogoUrl(x)))]) {
     logoDataUrl = await toDataUrl(u);
     if (logoDataUrl) break;
   }

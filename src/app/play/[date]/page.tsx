@@ -11,7 +11,7 @@ import { vrfExplorerLinks, type VrfRecord } from "@/lib/day-vrf-links";
 import { PLAY_PRODUCT } from "@/lib/hour-product";
 import { hourSettleTweet } from "@/lib/token-x-copy";
 import { getAssetX } from "@/lib/token-x";
-import { knownLogo, orbLogo } from "@/lib/asset-logos";
+import { repairLogoUrl } from "@/lib/asset-logos";
 import { XLogo } from "@/components/XLogo";
 import { TokenMark } from "@/components/TokenMark";
 
@@ -136,20 +136,20 @@ export default async function PlayReceiptPage({ params }: Props) {
     hitMeta = {
       name: String(hitPrice.rows[0][0] || ""),
       symbol: String(hitPrice.rows[0][1] || ""),
-      logo:
-        String(hitPrice.rows[0][2] || "") ||
-        orbLogo(round.hitAssetId, String(hitPrice.rows[0][1] || "")) ||
-        knownLogo(String(hitPrice.rows[0][1] || "")),
+      logo: repairLogoUrl(String(hitPrice.rows[0][2] || ""), {
+        symbol: String(hitPrice.rows[0][1] || ""),
+        assetId: round.hitAssetId,
+      }),
     };
   }
   if (round?.shitAssetId && shitPrice?.rows[0]) {
     shitMeta = {
       name: String(shitPrice.rows[0][0] || ""),
       symbol: String(shitPrice.rows[0][1] || ""),
-      logo:
-        String(shitPrice.rows[0][2] || "") ||
-        orbLogo(round.shitAssetId, String(shitPrice.rows[0][1] || "")) ||
-        knownLogo(String(shitPrice.rows[0][1] || "")),
+      logo: repairLogoUrl(String(shitPrice.rows[0][2] || ""), {
+        symbol: String(shitPrice.rows[0][1] || ""),
+        assetId: round.shitAssetId,
+      }),
     };
   }
 

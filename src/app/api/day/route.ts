@@ -50,7 +50,7 @@ import {
 import {
   knownLogo,
   loadLogoMaps,
-  orbLogo,
+  repairLogoUrl,
   resolveLogo,
   seedKnownLogos,
   upsertAssetLogos,
@@ -246,7 +246,14 @@ export async function GET(request: NextRequest) {
         [...majorsLive, ...majorsSnap, ...majors].map((m) => ({
           assetId: m.assetId,
           symbol: m.symbol,
-          logo: orbLogo((m as { mint?: string | null }).mint, m.symbol) || m.logo || knownLogo(m.symbol) || knownLogo(m.assetId),
+          logo:
+            repairLogoUrl(m.logo, {
+              mint: m.mint,
+              symbol: m.symbol,
+              assetId: m.assetId,
+            }) ||
+            knownLogo(m.symbol) ||
+            knownLogo(m.assetId),
         }))
       ),
       seedKnownLogos(),
@@ -324,7 +331,7 @@ export async function GET(request: NextRequest) {
         m.symbol,
         m.logo,
         logoMaps,
-        (m as { mint?: string | null }).mint
+        m.mint
       );
 
       const twitter =
@@ -335,6 +342,7 @@ export async function GET(request: NextRequest) {
         name: m.name,
         symbol: m.symbol,
         logo,
+        mint: m.mint || null,
         twitter: twitter || null,
         price: m.price,
         pct: pct != null && Number.isFinite(pct) ? pct : null,

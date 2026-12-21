@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { TokenMark } from "@/components/TokenMark";
 
 interface Item {
   mint: string;
@@ -153,19 +154,14 @@ export default function RegistryBrowser() {
               const value = it.alliumValueUsd ?? it.rwaValueUsd;
               const label = (
                 <span className="flex items-center gap-2 min-w-0">
-                  {it.logoURI ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={it.logoURI}
-                      alt=""
-                      width={24}
-                      height={24}
-                      loading="lazy"
-                      className="h-6 w-6 rounded-full shrink-0 bg-zinc-900"
-                    />
-                  ) : (
-                    <span className="h-6 w-6 rounded-full bg-zinc-800 shrink-0" />
-                  )}
+                  <TokenMark
+                    logo={it.logoURI}
+                    symbol={it.symbol}
+                    mint={it.mint}
+                    assetId={it.assetId}
+                    size={24}
+                    href={null}
+                  />
                   <span className="font-semibold text-white">{it.symbol}</span>
                   <span className="truncate text-zinc-500">{it.name}</span>
                 </span>

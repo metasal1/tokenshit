@@ -4,6 +4,7 @@ import { EmojiIcon } from "@/components/EmojiIcon";
 import { pageMeta } from "@/lib/seo";
 import { resolveAssetMeta, extractMint } from "@/lib/resolveMeta";
 import { SHIT_SYMBOL } from "@/lib/shit-token";
+import { TokenMark } from "@/components/TokenMark";
 
 type Props = { params: Promise<{ token: string }> };
 
@@ -59,9 +60,15 @@ export default async function HitTokenPage({ params }: Props) {
         className="flex h-36 w-36 items-center justify-center rounded-3xl border-2 border-neon bg-card shadow-[0_0_40px_rgba(57,255,20,0.35)] overflow-hidden"
         style={{ cursor: "var(--cursor-hit)" }}
       >
-        {meta.logo ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={meta.logo} alt="" className="h-full w-full object-cover" />
+        {meta.logo || meta.symbol ? (
+          <TokenMark
+            logo={meta.logo}
+            symbol={meta.symbol || title}
+            mint={mint}
+            assetId={token}
+            size={144}
+            href={null}
+          />
         ) : (
           <svg width="100" height="100" viewBox="0 0 32 32" fill="none" aria-hidden>
             <circle cx="16" cy="16" r="14" stroke="#39ff14" strokeWidth="2" />

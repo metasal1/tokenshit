@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TokenMark } from "@/components/TokenMark";
 
 interface LeaderEntry {
   assetId: string;
@@ -68,17 +69,13 @@ function LeaderList({
             <span className="text-lg font-bold text-zinc-600 w-6 text-center font-mono">
               {i + 1}
             </span>
-            {e.logo ? (
-              <img
-                src={e.logo}
-                alt={e.symbol || ""}
-                className="h-8 w-8 rounded-full bg-zinc-800"
-              />
-            ) : (
-              <div className="h-8 w-8 rounded-full bg-zinc-800 flex items-center justify-center text-xs font-bold text-zinc-500">
-                {(e.symbol || "?").slice(0, 2)}
-              </div>
-            )}
+            <TokenMark
+              logo={e.logo}
+              symbol={e.symbol}
+              assetId={e.assetId}
+              size={32}
+              href={null}
+            />
             <div className="flex-1 min-w-0">
               <div className="font-medium text-foreground text-sm truncate">
                 {e.name || e.assetId}

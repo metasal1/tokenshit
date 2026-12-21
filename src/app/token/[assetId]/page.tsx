@@ -20,6 +20,7 @@ import Link from "next/link";
 import CopyableAddress from "@/components/CopyableAddress";
 import { TokenMark } from "@/components/TokenMark";
 import { knownLogo } from "@/lib/asset-logos";
+import { repairLogoUrl } from "@/lib/token-logos";
 import { fetchRealMajorsLive } from "@/lib/day-game";
 
 interface Props {
@@ -188,9 +189,13 @@ export default async function TokenPage({ params, searchParams }: Props) {
   let priceChange1h = (stats.priceChange1hPercent ?? null) as number | null;
 
   logo =
+    repairLogoUrl(logo, {
+      mint: mintParam || extractMint(assetId),
+      symbol: symbol || name,
+      assetId,
+    }) ||
     knownLogo(symbol) ||
     knownLogo(name) ||
-    (logo && String(logo).startsWith("http") ? logo : "") ||
     "";
 
   if (

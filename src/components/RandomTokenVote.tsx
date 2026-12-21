@@ -7,6 +7,7 @@ import SkipNextButton from "./SkipNextButton";
 import RandomTokenSkeleton, { FunLoadTicker } from "./RandomTokenSkeleton";
 import { getVoterId } from "@/lib/privy-identity";
 import { usePrivy } from "@privy-io/react-auth";
+import { TokenMark } from "@/components/TokenMark";
 
 interface TokenInfo {
   assetId: string;
@@ -97,18 +98,13 @@ export default function RandomTokenVote() {
         }`}
       >
         <div className="flex min-w-0 items-center gap-3">
-          {token.logo ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={token.logo}
-              alt={token.symbol}
-              className="h-10 w-10 shrink-0 rounded-full bg-zinc-800"
-            />
-          ) : (
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-sm font-bold text-zinc-400">
-              {token.symbol?.slice(0, 2)}
-            </div>
-          )}
+          <TokenMark
+            logo={token.logo}
+            symbol={token.symbol}
+            assetId={token.assetId}
+            size={40}
+            href={null}
+          />
           <div className="min-w-0">
             <Link
               href={`/token/${token.assetId}`}

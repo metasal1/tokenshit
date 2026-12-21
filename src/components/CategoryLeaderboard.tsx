@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { ARENA_TABS } from "@/lib/lists";
+import { TokenMark } from "@/components/TokenMark";
 
 interface LeaderEntry {
   assetId: string;
@@ -134,17 +135,13 @@ function LeaderList({
                 <span className="text-xs font-mono text-zinc-600 w-5">
                   {i + 1}
                 </span>
-                {e.logo ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={e.logo}
-                    alt=""
-                    className="h-8 w-8 rounded-full bg-zinc-800"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div className="h-8 w-8 rounded-full bg-zinc-800" />
-                )}
+                <TokenMark
+                  logo={e.logo}
+                  symbol={e.symbol}
+                  assetId={e.assetId}
+                  size={32}
+                  href={null}
+                />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-foreground truncate">
                     {label}

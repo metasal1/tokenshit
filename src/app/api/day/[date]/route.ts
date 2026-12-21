@@ -6,7 +6,7 @@ import {
 } from "@/lib/day-game";
 import { tursoExecute } from "@/lib/turso";
 import { getAssetX } from "@/lib/token-x";
-import { knownLogo, orbLogo } from "@/lib/asset-logos";
+import { repairLogoUrl } from "@/lib/asset-logos";
 
 export const dynamic = "force-dynamic";
 
@@ -45,10 +45,10 @@ export async function GET(_req: Request, ctx: Ctx) {
         hitMeta = {
           name: String(r.rows[0][0] || ""),
           symbol: String(r.rows[0][1] || ""),
-          logo:
-            String(r.rows[0][2] || "") ||
-            orbLogo(round.hitAssetId, String(r.rows[0][1] || "")) ||
-            knownLogo(String(r.rows[0][1] || "")),
+          logo: repairLogoUrl(String(r.rows[0][2] || ""), {
+            symbol: String(r.rows[0][1] || ""),
+            assetId: round.hitAssetId,
+          }),
           closePrice: Number(r.rows[0][3]),
           volume24h: Number(r.rows[0][4] || 0),
           twitter: await getAssetX(
@@ -72,10 +72,10 @@ export async function GET(_req: Request, ctx: Ctx) {
         shitMeta = {
           name: String(r.rows[0][0] || ""),
           symbol: String(r.rows[0][1] || ""),
-          logo:
-            String(r.rows[0][2] || "") ||
-            orbLogo(round.shitAssetId, String(r.rows[0][1] || "")) ||
-            knownLogo(String(r.rows[0][1] || "")),
+          logo: repairLogoUrl(String(r.rows[0][2] || ""), {
+            symbol: String(r.rows[0][1] || ""),
+            assetId: round.shitAssetId,
+          }),
           closePrice: Number(r.rows[0][3]),
           volume24h: Number(r.rows[0][4] || 0),
           twitter: await getAssetX(

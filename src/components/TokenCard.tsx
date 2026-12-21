@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatPrice, formatLargeNumber, formatPercent, percentColor } from "@/lib/format";
+import { TokenMark } from "@/components/TokenMark";
 
 interface TokenCardProps {
   assetId: string;
@@ -36,17 +37,14 @@ export default function TokenCard({
       className="block rounded-xl border border-border bg-card p-4 hover:bg-card-hover card-glow transition-all group"
     >
       <div className="flex items-center gap-3 mb-3">
-        {logo ? (
-          <img
-            src={logo}
-            alt={symbol}
-            className="h-10 w-10 rounded-full bg-zinc-800"
-          />
-        ) : (
-          <div className="h-10 w-10 rounded-full bg-zinc-800 flex items-center justify-center text-sm font-bold text-zinc-400">
-            {symbol?.slice(0, 2)}
-          </div>
-        )}
+        <TokenMark
+          logo={logo}
+          symbol={symbol}
+          mint={mint}
+          assetId={assetId}
+          size={40}
+          href={null}
+        />
         <div className="min-w-0">
           <h3 className="font-semibold text-foreground truncate group-hover:text-neon transition-colors">
             {name}

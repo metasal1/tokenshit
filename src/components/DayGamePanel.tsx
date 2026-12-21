@@ -24,6 +24,7 @@ import { EmojiIcon } from "@/components/EmojiIcon";
 import { TokenMark } from "@/components/TokenMark";
 import { HOUR_PRODUCT, PLAY_PRODUCT } from "@/lib/hour-product";
 import { knownTokenX } from "@/lib/token-x-copy";
+import { repairLogoUrl } from "@/lib/token-logos";
 import { isMuted, sfx, toggleMuted } from "@/lib/sfx";
 
 const PLAY_STAKE = 0; // free play
@@ -43,6 +44,7 @@ type Major = {
   name: string;
   symbol: string;
   logo: string;
+  mint?: string | null;
   twitter?: string | null;
   price: number;
   pct?: number | null;
@@ -56,6 +58,7 @@ type Leader = {
   name: string;
   symbol: string;
   logo: string;
+  mint?: string | null;
   openPrice: number;
   price: number;
   pct: number;
@@ -172,6 +175,7 @@ type SearchHit = {
   name: string;
   symbol: string;
   logo: string;
+  mint?: string | null;
 };
 
 function mapSearchResults(data: unknown): SearchHit[] {
@@ -184,11 +188,18 @@ function mapSearchResults(data: unknown): SearchHit[] {
     const market = (pv.market as Record<string, unknown>) || {};
     const assetId = String(a.assetId || a.id || row.assetId || "").trim();
     if (!assetId) continue;
+    const mint = String(pv.mint || a.mint || "").trim() || null;
+    const symbol = String(a.symbol || pv.symbol || "");
     out.push({
       assetId,
       name: String(a.name || pv.name || a.symbol || assetId),
-      symbol: String(a.symbol || pv.symbol || ""),
-      logo: String(a.imageUrl || market.logoURI || a.logo || ""),
+      symbol,
+      mint,
+      logo: repairLogoUrl(String(a.imageUrl || market.logoURI || a.logo || ""), {
+        mint,
+        symbol,
+        assetId,
+      }),
     });
   }
   return out;
@@ -200,6 +211,7 @@ function toMajor(m: Major | SearchHit | Leader): Major {
     name: m.name,
     symbol: m.symbol,
     logo: m.logo,
+    mint: "mint" in m ? (m as Major).mint : null,
     price: "price" in m ? Number((m as Major).price || 0) : 0,
     pct: "pct" in m ? ((m as Major).pct ?? null) : null,
     hitPlays: "hitPlays" in m ? (m as Major).hitPlays : 0,
@@ -782,7 +794,10 @@ export default function DayGamePanel({
                 <TokenMark
                   logo={L.hitting.logo}
                   symbol={L.hitting.symbol}
+                  mint={L.hitting.mint}
+                  assetId={L.hitting.assetId}
                   size={20}
+                  href={null}
                 />
                 <span className="truncate text-xs font-bold text-white">
                   {L.hitting.symbol}
@@ -810,7 +825,10 @@ export default function DayGamePanel({
                 <TokenMark
                   logo={L.shitting.logo}
                   symbol={L.shitting.symbol}
+                  mint={L.shitting.mint}
+                  assetId={L.shitting.assetId}
                   size={20}
+                  href={null}
                 />
               </button>
             )}
@@ -992,7 +1010,14 @@ export default function DayGamePanel({
                       : "border-zinc-800 bg-zinc-950/90 hover:border-zinc-600"
                   }`}
                 >
-                  <TokenMark logo={m.logo} symbol={m.symbol} size={40} />
+                  <TokenMark
+                    logo={m.logo}
+                    symbol={m.symbol}
+                    mint={m.mint}
+                    assetId={m.assetId}
+                    size={40}
+                    href={null}
+                  />
                   <span className="w-full truncate text-center text-[11px] font-bold text-zinc-100">
                     {m.symbol || m.name}
                   </span>
@@ -1040,8 +1065,10 @@ export default function DayGamePanel({
             <TokenMark
               logo={selected.logo}
               symbol={selected.symbol}
+              mint={selected.mint}
               assetId={selected.assetId}
               size={36}
+              href={null}
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
@@ -1151,7 +1178,13 @@ export default function DayGamePanel({
                     : "border-red-500/40 bg-red-500/15 text-red-300"
                 }`}
               >
-                <TokenMark logo={c.logo} symbol={c.symbol} size={14} />
+                <TokenMark
+                  logo={c.logo}
+                  symbol={c.symbol}
+                  assetId={c.assetId}
+                  size={14}
+                  href={null}
+                />
                 {c.symbol} · {c.side === "hit" ? "UP" : "DOWN"} ×
               </button>
             ))}
