@@ -8,6 +8,7 @@ import { SHIT_SYMBOL } from "@/lib/shit-token";
 import VrfProofLinks from "@/components/VrfProofLinks";
 import type { VrfLink, VrfRecord } from "@/lib/day-vrf-links";
 import { HOUR_PRODUCT } from "@/lib/hour-product";
+import { TokenMark } from "@/components/TokenMark";
 
 type Winner = {
   utcHour: string;
@@ -186,16 +187,13 @@ export default function WinnersBoard({
               <div className="text-xs font-mono text-zinc-600 w-6 shrink-0">
                 #{i + 1}
               </div>
-              {w.logo ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={w.logo}
-                  alt=""
-                  className="h-10 w-10 rounded-full bg-zinc-800 shrink-0"
-                />
-              ) : (
-                <div className="h-10 w-10 rounded-full bg-zinc-800 shrink-0" />
-              )}
+              <TokenMark
+                logo={w.logo}
+                symbol={w.symbol}
+                assetId={w.assetId}
+                size={40}
+                href={null}
+              />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
                   <span className="font-bold text-white truncate">

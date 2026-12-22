@@ -1,6 +1,7 @@
 import { apiFetch } from "@/lib/api";
 import type { CuratedListKey } from "@/lib/lists";
 import { getRegistry, registryValueUsd } from "@/lib/registry";
+import { repairLogoUrl } from "@/lib/token-logos";
 
 export interface CuratedAssetItem {
   assetId: string;
@@ -31,14 +32,22 @@ export function mapCuratedRow(a: any): CuratedAssetItem {
   const symbol = String(
     asset.symbol || a.symbol || pv.symbol || pv.name || ""
   ).trim();
-  const logo = String(
-    asset.imageUrl ||
-      asset.logo ||
-      a.imageUrl ||
-      market.logoURI ||
-      a.logo ||
-      ""
-  ).trim();
+  const mint = String(pv.mint || asset.mint || a.mint || "").trim() || null;
+  const logo = repairLogoUrl(
+    String(
+      asset.imageUrl ||
+        asset.logo ||
+        a.imageUrl ||
+        market.logoURI ||
+        a.logo ||
+        ""
+    ).trim(),
+    {
+      mint,
+      symbol,
+      assetId: String(asset.assetId || asset.id || a.assetId || a.id || ""),
+    }
+  );
   return {
     assetId: (asset.assetId || asset.id || a.assetId || a.id || "") as string,
     name: name || symbol || "Unknown",
@@ -127,7 +136,12 @@ async function fetchLstsExpanded(): Promise<CuratedAssetItem[]> {
         assetId: "solana",
         name,
         symbol,
-        logo: (market.logoURI as string) || undefined,
+        logo:
+          repairLogoUrl((market.logoURI as string) || "", {
+            mint,
+            symbol,
+            assetId: "solana",
+          }) || undefined,
         price: typeof market.price === "number" ? market.price : undefined,
         mint,
         kind,

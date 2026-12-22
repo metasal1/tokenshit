@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { knownLogo, orbLogo } from "@/lib/asset-logos";
+import { logoCandidates } from "@/lib/token-logos";
 
 export function TokenMark({
   logo,
@@ -20,46 +20,42 @@ export function TokenMark({
   href?: string | null;
 }) {
   const letter = (symbol || "?").replace(/^\$/, "").slice(0, 1).toUpperCase();
-  const first =
-    knownLogo(symbol) ||
-    (logo && logo.startsWith("http") && !/orbmarkets/i.test(logo) ? logo : "") ||
-    orbLogo(mint || assetId, symbol) ||
-    (logo && logo.startsWith("http") ? logo : "") ||
-    "";
-  const [src, setSrc] = useState(first);
-  const [broken, setBroken] = useState(!first);
+  const candidates = useMemo(
+    () => logoCandidates({ logo, symbol, mint, assetId }),
+    [logo, symbol, mint, assetId]
+  );
+  const [idx, setIdx] = useState(0);
+  useEffect(() => {
+    setIdx(0);
+  }, [logo, symbol, mint, assetId]);
+  const src = candidates[idx] || "";
   const dim = `${size}px`;
 
-  const mark =
-    src && !broken ? (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={src}
-        alt={symbol || ""}
-        width={size}
-        height={size}
-        className="shrink-0 rounded-full bg-zinc-900 object-cover ring-1 ring-white/10"
-        style={{ width: dim, height: dim }}
-        onError={() => {
-          const k = knownLogo(symbol);
-          if (k && k !== src) {
-            setSrc(k);
-            return;
-          }
-          setBroken(true);
-        }}
-      />
-    ) : (
-      <div
-        className="flex shrink-0 items-center justify-center rounded-full bg-zinc-800 font-orbitron font-bold text-neon ring-1 ring-white/10"
-        style={{ width: dim, height: dim, fontSize: Math.max(11, size * 0.38) }}
-        aria-hidden
-      >
-        {letter}
-      </div>
-    );
+  const mark = src ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={symbol || ""}
+      width={size}
+      height={size}
+      className="shrink-0 rounded-full bg-zinc-900 object-cover ring-1 ring-white/10"
+      style={{ width: dim, height: dim }}
+      onError={() => setIdx((i) => i + 1)}
+    />
+  ) : (
+    <div
+      className="flex shrink-0 items-center justify-center rounded-full bg-zinc-800 font-orbitron font-bold text-neon ring-1 ring-white/10"
+      style={{ width: dim, height: dim, fontSize: Math.max(11, size * 0.38) }}
+      aria-hidden
+    >
+      {letter}
+    </div>
+  );
 
-  const to = href || (assetId ? `/token/${encodeURIComponent(assetId)}` : "");
+  const to =
+    href === null
+      ? ""
+      : href || (assetId ? `/token/${encodeURIComponent(assetId)}` : "");
   if (!to) return mark;
   return (
     <Link

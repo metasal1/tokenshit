@@ -6,6 +6,7 @@ import StatsCategoryGrid from "@/components/StatsCategoryGrid";
 import { EmojiIcon } from "@/components/EmojiIcon";
 import { pageMeta } from "@/lib/seo";
 import StatsShareButtons from "@/components/StatsShareButtons";
+import { TokenMark } from "@/components/TokenMark";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 60;
@@ -229,18 +230,13 @@ function LeaderRow({
       <span className="text-sm font-bold text-zinc-600 w-6 text-center font-mono tabular-nums">
         {i + 1}
       </span>
-      {t.logo ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={t.logo}
-          alt=""
-          className="h-9 w-9 rounded-full bg-zinc-800 shrink-0 object-cover ring-1 ring-border"
-        />
-      ) : (
-        <div className="h-9 w-9 rounded-full bg-zinc-800 shrink-0 flex items-center justify-center text-[10px] font-bold text-zinc-500 uppercase ring-1 ring-border">
-          {(t.symbol || t.name || "?").slice(0, 2)}
-        </div>
-      )}
+      <TokenMark
+        logo={t.logo}
+        symbol={t.symbol || t.name}
+        assetId={t.assetId}
+        size={36}
+        href={null}
+      />
       <div className="flex-1 min-w-0">
         <div className="font-medium text-foreground text-sm truncate">
           {t.name || t.assetId}

@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { EmojiIcon } from "@/components/EmojiIcon";
 import { PlayMatchShell } from "@/components/PlayMatchShell";
 import { SHIT_SYMBOL } from "@/lib/shit-token";
+import { TokenMark } from "@/components/TokenMark";
 
 type Asset = {
   assetId: string;
@@ -68,16 +69,13 @@ function AssetChip({
       href={`/token/${encodeURIComponent(a.assetId)}`}
       className="flex items-center gap-2.5 min-w-0 group"
     >
-      {a.logo ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={a.logo}
-          alt=""
-          className="h-9 w-9 rounded-full bg-zinc-800 object-cover ring-1 ring-border shrink-0"
-        />
-      ) : (
-        <div className="h-9 w-9 rounded-full bg-zinc-800 ring-1 ring-border shrink-0" />
-      )}
+      <TokenMark
+        logo={a.logo}
+        symbol={a.symbol}
+        assetId={a.assetId}
+        size={36}
+        href={null}
+      />
       <div className="min-w-0">
         <div className="flex items-baseline gap-1.5">
           <span className="font-bold text-white truncate group-hover:text-neon transition-colors">

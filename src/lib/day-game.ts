@@ -6,6 +6,7 @@
 import { tursoExecute } from "@/lib/turso";
 import { PLAY_POT_ADDRESS } from "@/lib/shit-token";
 import { rpc } from "@/lib/treasury";
+import { repairLogoUrl } from "@/lib/token-logos";
 
 /** Legacy stake amount — free play uses 0 */
 export const DAY_STAKE_AMOUNT = 0;
@@ -447,6 +448,7 @@ export type MajorSnap = {
   name: string;
   symbol: string;
   logo: string;
+  mint?: string | null;
   source?: string;
   /** Tokens.xyz 1h change when hour-open pct unavailable */
   change1h?: number | null;
@@ -465,7 +467,12 @@ export async function fetchRealMajorsLive(): Promise<MajorSnap[]> {
     volume24h: m.volume24h,
     name: m.name,
     symbol: m.symbol,
-    logo: m.logo,
+    logo: repairLogoUrl(m.logo, {
+      mint: m.mint,
+      symbol: m.symbol,
+      assetId: m.assetId,
+    }),
+    mint: m.mint || null,
     source: m.source,
     change1h: m.txyzChange1h ?? null,
   }));
@@ -694,7 +701,10 @@ export async function listPastWinners(
         priceMap.set(key, {
           name: String(prow[2] || ""),
           symbol: String(prow[3] || ""),
-          logo: String(prow[4] || ""),
+          logo: repairLogoUrl(String(prow[4] || ""), {
+            symbol: String(prow[3] || ""),
+            assetId: String(prow[1] || ""),
+          }),
         });
       }
     }
@@ -985,7 +995,10 @@ async function loadAssetMetaForRound(
     ? {
         name: String(m.rows[0][0] || ""),
         symbol: String(m.rows[0][1] || assetId),
-        logo: String(m.rows[0][2] || ""),
+        logo: repairLogoUrl(String(m.rows[0][2] || ""), {
+          symbol: String(m.rows[0][1] || assetId),
+          assetId,
+        }),
       }
     : { name: assetId, symbol: assetId, logo: "" };
   cache.set(ck, meta);
@@ -1110,7 +1123,10 @@ export async function getHitShitPeriodBoards(
           const meta = {
             name: String(row[2] || ""),
             symbol: String(row[3] || id),
-            logo: String(row[4] || ""),
+            logo: repairLogoUrl(String(row[4] || ""), {
+              symbol: String(row[3] || id),
+              assetId: id,
+            }),
           };
           const prev = best.get(key);
           if (!prev || (phase === "close" && prev.phase !== "close")) {
@@ -1655,7 +1671,10 @@ async function loadPhase(
       volume24h: Number(row[2] || 0),
       name: String(row[3] || ""),
       symbol: String(row[4] || ""),
-      logo: String(row[5] || ""),
+      logo: repairLogoUrl(String(row[5] || ""), {
+        symbol: String(row[4] || ""),
+        assetId: String(row[0] || ""),
+      }),
     });
   }
   return m;

@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { loadInter, loadMonoton } from "@/lib/og-font";
 import { extractMint, resolveAssetMeta } from "@/lib/resolveMeta";
+import { gcsSolanaLogo, isUsableLogoUrl } from "@/lib/token-logos";
 
 export const runtime = "nodejs";
 export const alt = "TOKENSHIT";
@@ -151,6 +152,7 @@ export default async function OGImage({
 
   if (mint) {
     logoUrls.unshift(
+      gcsSolanaLogo(mint),
       `https://dd.dexscreener.com/ds-data/tokens/solana/${mint}.png`,
       `https://cdn.jsdelivr.net/gh/solana-labs/token-list@main/assets/mainnet/${mint}/logo.png`
     );
@@ -216,7 +218,9 @@ export default async function OGImage({
     riskLabel &&
     !/insufficient|unknown|n\/a/i.test(riskLabel);
 
-  const logoData = await firstLogo([...new Set(logoUrls.filter(Boolean))]);
+  const logoData = await firstLogo([
+    ...new Set(logoUrls.filter((u) => isUsableLogoUrl(u))),
+  ]);
 
   const scoreColor =
     riskScore != null

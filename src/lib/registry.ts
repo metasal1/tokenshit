@@ -4,6 +4,7 @@
  * Docs: https://docs.tokens.xyz/registry/endpoints
  */
 import { apiHeaders, TOKENS_XYZ_API_BASE } from "@/lib/api";
+import { repairLogoUrl } from "@/lib/token-logos";
 
 export interface RegistryItem {
   mint: string;
@@ -65,12 +66,30 @@ export async function getRegistry(): Promise<RegistrySnapshot> {
   inflight = (async () => {
     const PAGE = 5000;
     const first = await fetchRegistryPage(PAGE, 0);
-    const items = [...(first.items || [])];
+    const items = [...(first.items || [])].map((it) => ({
+      ...it,
+      logoURI:
+        repairLogoUrl(it.logoURI, {
+          mint: it.mint,
+          symbol: it.symbol,
+          assetId: it.assetId,
+        }) || null,
+    }));
     let offset = items.length;
     for (let i = 0; i < 5 && offset < (first.total || 0); i++) {
       const next = await fetchRegistryPage(PAGE, offset);
       if (!next.items?.length) break;
-      items.push(...next.items);
+      items.push(
+        ...next.items.map((it) => ({
+          ...it,
+          logoURI:
+            repairLogoUrl(it.logoURI, {
+              mint: it.mint,
+              symbol: it.symbol,
+              assetId: it.assetId,
+            }) || null,
+        }))
+      );
       offset += next.items.length;
     }
     const snap: RegistrySnapshot = {
