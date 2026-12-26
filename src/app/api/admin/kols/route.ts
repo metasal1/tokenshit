@@ -87,5 +87,10 @@ export async function POST(req: NextRequest) {
     const h = result.row.handle;
     void prewarmKolOg(h).catch(() => {});
   }
-  return Response.json({ ok: true, row: result.row, scoutPay: result.scoutPay });
+  return Response.json({
+    ok: true,
+    row: result.row,
+    scoutPay: result.scoutPay,
+    superseded: result.superseded || 0,
+  });
 }

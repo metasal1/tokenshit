@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { EmojiIcon } from "@/components/EmojiIcon";
 import KolSwipeDeck, { type KolCard } from "@/components/KolSwipeDeck";
 import KolRecommendModal from "@/components/KolRecommendModal";
 
@@ -17,6 +18,7 @@ export default function KolsClient({
   const [minFollowers, setMinFollowers] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [prefill, setPrefill] = useState("");
+  const [passToast, setPassToast] = useState<string | null>(null);
 
   const filtered = useMemo(() => {
     let res = initialKols;
@@ -31,39 +33,46 @@ export default function KolsClient({
     if (minFollowers > 0) {
       res = res.filter((k) => (k.followers || 0) >= minFollowers);
     }
-    return res;
+    // Client-side handle dedupe as a last line of defense
+    const seen = new Set<string>();
+    return res.filter((k) => {
+      const h = k.handle.toLowerCase();
+      if (seen.has(h)) return false;
+      seen.add(h);
+      return true;
+    });
   }, [search, minFollowers, initialKols]);
 
   function openRecommendModal(k?: KolCard) {
     if (k) setPrefill(`@${k.handle}`);
+    else setPrefill("");
     setModalOpen(true);
   }
 
   function handleSwipeRight(k: KolCard) {
-    // Right swipe = strong positive → open recommendation modal prefilled for that KOL
     openRecommendModal(k);
   }
 
-  function handleSwipeLeft(_k: KolCard) {
-    // left = pass / SHIT
+  function handleSwipeLeft(k: KolCard) {
+    setPassToast(`SHIT · @${k.handle}`);
+    window.setTimeout(() => setPassToast(null), 900);
   }
 
   return (
     <>
-      {/* Filters */}
-      <div className="mb-4 flex flex-col sm:flex-row gap-2">
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row">
         <input
-          type="text"
+          type="search"
           placeholder="Search handle or name…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm placeholder:text-zinc-600"
+          className="min-h-11 flex-1 rounded-xl border border-border bg-background px-3 py-2.5 text-sm placeholder:text-zinc-600"
         />
 
         <select
           value={minFollowers}
           onChange={(e) => setMinFollowers(Number(e.target.value))}
-          className="rounded-xl border border-border bg-background px-3 py-2 text-sm"
+          className="min-h-11 rounded-xl border border-border bg-background px-3 py-2.5 text-sm"
         >
           <option value={0}>Any size</option>
           <option value={10000}>10k+ followers</option>
@@ -73,29 +82,44 @@ export default function KolsClient({
         </select>
 
         <button
+          type="button"
           onClick={() => openRecommendModal()}
-          className="rounded-xl bg-neon px-4 py-2 text-sm font-bold text-black active:opacity-90"
+          className="min-h-11 rounded-xl bg-neon px-4 py-2.5 text-sm font-bold text-black active:scale-[0.98] shadow-[0_0_20px_rgba(57,255,20,0.15)]"
         >
-          + Recommend new KOL
+          + Recommend
         </button>
       </div>
 
-      {/* Deck label */}
-      <div className="mb-2 flex items-center justify-between px-1">
-        <div className="text-[10px] uppercase tracking-widest text-neon/80 font-orbitron">{deckLabel}</div>
-        <div className="text-[10px] text-zinc-500">{initialKols.length} cards</div>
+      <div className="mb-3 flex items-center justify-between px-1">
+        <div className="font-orbitron text-[10px] uppercase tracking-[0.22em] text-neon/85">
+          {deckLabel}
+        </div>
+        <div className="font-mono text-[10px] text-zinc-500">
+          {filtered.length} cards
+          {filtered.length !== initialKols.length
+            ? ` · filtered from ${initialKols.length}`
+            : ""}
+        </div>
       </div>
-      {/* Tinder-style Swipe Deck */}
-      <div className="mb-2">
+
+      <div className="relative mb-2">
         <KolSwipeDeck
           key={`${search}-${minFollowers}`}
           kols={filtered}
           onSwipeRight={handleSwipeRight}
           onSwipeLeft={handleSwipeLeft}
         />
+        {passToast && (
+          <div className="pointer-events-none absolute left-1/2 top-6 z-30 -translate-x-1/2 rounded-full border border-red-500/40 bg-black/80 px-3 py-1.5 text-xs font-semibold text-red-300 animate-[fadeIn_0.2s_ease-out]">
+            <span className="inline-flex items-center gap-1.5">
+              <EmojiIcon size={12}>💀</EmojiIcon>
+              {passToast}
+            </span>
+          </div>
+        )}
       </div>
 
-      <p className="text-center text-[10px] text-zinc-500 mb-6">
+      <p className="mb-6 text-center text-[10px] text-zinc-500">
         {filtered.length} in deck · {totalApproved} approved total
       </p>
 

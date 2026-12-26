@@ -24,13 +24,18 @@ const LOOKUP_CACHE = new Map<
   { at: number; body: Record<string, unknown>; status: number }
 >();
 const LOOKUP_CACHE_TTL_MS = 10 * 60 * 1000;
+/** Failures cache briefly so a transient X outage doesn't lock a handle for 10m */
+const LOOKUP_FAIL_CACHE_TTL_MS = 45_000;
+const LOOKUP_TIMEOUT_MS = 11_000;
 const LOOKUP_CACHE_MAX = 500;
 
 function cacheGet(handle: string) {
   const k = handle.toLowerCase();
   const hit = LOOKUP_CACHE.get(k);
   if (!hit) return null;
-  if (Date.now() - hit.at > LOOKUP_CACHE_TTL_MS) {
+  const ttl =
+    hit.status >= 400 ? LOOKUP_FAIL_CACHE_TTL_MS : LOOKUP_CACHE_TTL_MS;
+  if (Date.now() - hit.at > ttl) {
     LOOKUP_CACHE.delete(k);
     return null;
   }
@@ -44,6 +49,23 @@ function cacheSet(handle: string, status: number, body: Record<string, unknown>)
     for (const k of keys) LOOKUP_CACHE.delete(k);
   }
   LOOKUP_CACHE.set(handle.toLowerCase(), { at: Date.now(), status, body });
+}
+
+async function lookupWithTimeout(handle: string) {
+  return Promise.race([
+    lookupKolProfile(handle),
+    new Promise<Awaited<ReturnType<typeof lookupKolProfile>>>((resolve) =>
+      setTimeout(
+        () =>
+          resolve({
+            ok: false,
+            error: "X lookup timed out — try again",
+            code: "lookup_timeout",
+          }),
+        LOOKUP_TIMEOUT_MS
+      )
+    ),
+  ]);
 }
 
 /** GET ?handle=@foo — live X lookup (rate-limited, cached) */
@@ -86,16 +108,18 @@ export async function GET(request: NextRequest) {
     return Response.json(cached.body, { status: cached.status });
   }
 
-  const look = await lookupKolProfile(norm);
+  const look = await lookupWithTimeout(norm);
   if (!look.ok) {
     const body = {
       error: look.error,
       code: look.code,
       minFollowers: MIN_KOL_FOLLOWERS,
     };
-    // cache misses briefly to stop hammering bad handles
-    cacheSet(norm, 404, body);
-    return Response.json(body, { status: 404 });
+    // cache misses briefly to stop hammering bad handles / timeouts
+    cacheSet(norm, look.code === "lookup_timeout" ? 504 : 404, body);
+    return Response.json(body, {
+      status: look.code === "lookup_timeout" ? 504 : 404,
+    });
   }
 
   const body = { ...look };
@@ -269,11 +293,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Always re-lookup server-side (don't trust client)
-    const look = await lookupKolProfile(norm);
+    const look = await lookupWithTimeout(norm);
     if (!look.ok) {
       return Response.json(
         { error: look.error, code: look.code },
-        { status: 400 }
+        { status: look.code === "lookup_timeout" ? 504 : 400 }
       );
     }
     if (!look.meetsMin) {

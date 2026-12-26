@@ -350,6 +350,38 @@ export async function listKolNominations(opts?: {
   return r.rows.map((row) => mapRow(row as unknown[]));
 }
 
+/**
+ * When a handle goes live/accepted, drop leftover pending rows for the same
+ * handle so the swipe deck and admin queue stop showing duplicates.
+ */
+export async function supersedeSiblingPending(
+  handle: string,
+  keepId: number
+): Promise<number> {
+  await ensureKolNomSchema();
+  const h = normalizeKolHandle(handle) || handle.toLowerCase();
+  if (!h) return 0;
+  const before = await tursoExecute(
+    `SELECT COUNT(*) FROM kol_nominations
+     WHERE lower(handle) = ? AND status = 'pending' AND id != ?`,
+    [h, keepId]
+  );
+  const n = Number(before.rows[0]?.[0] || 0);
+  if (n <= 0) return 0;
+  await tursoExecute(
+    `UPDATE kol_nominations
+     SET status = 'rejected',
+         note = CASE
+           WHEN note IS NULL OR note = '' THEN 'superseded by roster row'
+           WHEN note LIKE '%superseded%' THEN note
+           ELSE note || ' | superseded by roster row'
+         END
+     WHERE lower(handle) = ? AND status = 'pending' AND id != ?`,
+    [h, keepId]
+  );
+  return n;
+}
+
 export async function setKolNominationStatus(
   id: number,
   status: "pending" | "accepted" | "rejected" | "live"
@@ -358,6 +390,7 @@ export async function setKolNominationStatus(
   error?: string;
   row?: KolNomRow;
   scoutPay?: import("@/lib/kol-scout-pay").ScoutPayResult;
+  superseded?: number;
 }> {
   await ensureKolNomSchema();
   if (!Number.isFinite(id) || id <= 0) {
@@ -378,6 +411,15 @@ export async function setKolNominationStatus(
   if (!r.rows.length) return { ok: false, error: "not found" };
   const row = mapRow(r.rows[0] as unknown[]);
 
+  let superseded = 0;
+  if (status === "accepted" || status === "live") {
+    try {
+      superseded = await supersedeSiblingPending(row.handle, row.id);
+    } catch (e) {
+      console.error("supersede sibling pending", e);
+    }
+  }
+
   let scoutPay: import("@/lib/kol-scout-pay").ScoutPayResult | undefined;
   if (status === "accepted" || status === "live") {
     try {
@@ -391,7 +433,88 @@ export async function setKolNominationStatus(
       };
     }
   }
-  return { ok: true, row, scoutPay };
+  return { ok: true, row, scoutPay, superseded };
+}
+
+/** One card per handle — first wins (caller should ORDER by preference). */
+export function dedupeKolRowsByHandle(rows: KolNomRow[]): KolNomRow[] {
+  const seen = new Set<string>();
+  const out: KolNomRow[] = [];
+  for (const row of rows) {
+    const h = row.handle.toLowerCase();
+    if (!h || seen.has(h)) continue;
+    seen.add(h);
+    out.push(row);
+  }
+  return out;
+}
+
+/**
+ * Reject leftover pending rows for handles that already have accepted/live.
+ * Idempotent — safe to call on deck load.
+ */
+export async function cleanupStalePendingDuplicates(): Promise<number> {
+  await ensureKolNomSchema();
+  const before = await tursoExecute(
+    `SELECT COUNT(*) FROM kol_nominations
+     WHERE status = 'pending'
+       AND lower(handle) IN (
+         SELECT lower(handle) FROM kol_nominations
+         WHERE status IN ('accepted', 'live')
+       )`
+  );
+  const n = Number(before.rows[0]?.[0] || 0);
+  if (n <= 0) return 0;
+  await tursoExecute(
+    `UPDATE kol_nominations
+     SET status = 'rejected',
+         note = CASE
+           WHEN note IS NULL OR note = '' THEN 'superseded — handle already on roster'
+           WHEN note LIKE '%superseded%' THEN note
+           ELSE note || ' | superseded — handle already on roster'
+         END
+     WHERE status = 'pending'
+       AND lower(handle) IN (
+         SELECT lower(handle) FROM kol_nominations
+         WHERE status IN ('accepted', 'live')
+       )`
+  );
+  return n;
+}
+
+/**
+ * Pending noms for the swipe deck: exclude handles already on the roster,
+ * dedupe by handle. Falls back to approved roster when the queue is empty.
+ */
+export async function listSwipeDeckKols(limit = 50): Promise<{
+  kols: KolNomRow[];
+  source: "pending" | "roster";
+}> {
+  await ensureKolNomSchema();
+  // Heal duplicate pending leftovers (cented7 / airdropfinds style) before deck build
+  await cleanupStalePendingDuplicates().catch(() => 0);
+  const lim = Math.min(Math.max(limit, 1), 200);
+  const pending = await tursoExecute(
+    `SELECT ${SELECT_COLS}
+     FROM kol_nominations n
+     WHERE n.status = 'pending'
+       AND NOT EXISTS (
+         SELECT 1 FROM kol_nominations r
+         WHERE lower(r.handle) = lower(n.handle)
+           AND r.status IN ('accepted', 'live')
+       )
+     ORDER BY COALESCE(n.followers, 0) DESC, n.id DESC
+     LIMIT ?`,
+    [lim * 3]
+  );
+  const pendingRows = dedupeKolRowsByHandle(
+    pending.rows.map((row) => mapRow(row as unknown[]))
+  ).slice(0, lim);
+  if (pendingRows.length > 0) {
+    return { kols: pendingRows, source: "pending" };
+  }
+  const roster = await listApprovedKols(lim);
+  return { kols: roster, source: "roster" };
 }
 
 
@@ -408,17 +531,11 @@ export async function listApprovedKols(limit = 200): Promise<KolNomRow[]> {
        COALESCE(followers, 0) DESC,
        id DESC
      LIMIT ?`,
-    [lim]
+    [lim * 2]
   );
-  const rows = r.rows.map((row) => mapRow(row as unknown[]));
-  // one card per handle
-  const seen = new Set<string>();
-  const out: KolNomRow[] = [];
-  for (const row of rows) {
-    const h = row.handle.toLowerCase();
-    if (seen.has(h)) continue;
-    seen.add(h);
-    out.push(row);
-  }
-  return out;
+  return dedupeKolRowsByHandle(
+    r.rows.map((row) => mapRow(row as unknown[]))
+  ).slice(0, lim);
 }
+
+export { kolAvatarSrc } from "@/lib/kol-avatar";
