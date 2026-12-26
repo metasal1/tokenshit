@@ -34,6 +34,16 @@ function fmtFollowers(n: number | null | undefined): string {
   return n.toLocaleString();
 }
 
+/** Wanted-poster heat from follower count (1–5). */
+function heatStars(followers: number | null | undefined): number {
+  const n = followers ?? 0;
+  if (n >= 100_000) return 5;
+  if (n >= 50_000) return 4;
+  if (n >= 25_000) return 3;
+  if (n >= 10_000) return 2;
+  return 1;
+}
+
 function preloadAvatar(url: string | null, handle: string) {
   if (typeof window === "undefined") return;
   const src = kolAvatarSrc(url, handle);
@@ -260,18 +270,18 @@ export default function KolSwipeDeck({
 
   if (!top) {
     return (
-      <div className="rounded-lg border-2 border-neon/30 bg-gradient-to-b from-card to-[#0c0c14] p-8 text-center animate-[fadeIn_0.35s_ease-out]">
+      <div className="gta-hud-frame rounded-sm border-2 border-neon/40 bg-gradient-to-b from-card to-[#0c0c14] p-8 text-center animate-[fadeIn_0.35s_ease-out]">
         <div className="mb-3 flex justify-center">
           <EmojiIcon size={40}>🎉</EmojiIcon>
         </div>
-        <p className="text-lg font-semibold text-white">Deck cleared</p>
-        <p className="text-sm text-zinc-500 mt-1">
+        <p className="text-lg font-semibold text-[#fff8e7]">Deck cleared</p>
+        <p className="text-sm text-[#b8c7bc] mt-1">
           Adjust filters or reload for more KOLs.
         </p>
         <button
           type="button"
           onClick={() => setDeck(initialKols)}
-          className="mt-5 min-h-11 rounded-full border border-neon/60 px-5 py-2 text-sm font-semibold text-neon hover:bg-neon/10 active:scale-95 transition"
+          className="mt-5 min-h-11 border-2 border-neon/60 bg-neon/10 px-5 py-2 text-sm font-semibold text-neon hover:bg-neon/20 active:scale-95 transition"
         >
           Reload deck
         </button>
@@ -281,6 +291,7 @@ export default function KolSwipeDeck({
 
   const showRightHint = exitFlash === "hit";
   const showLeftHint = exitFlash === "shit";
+  const stars = heatStars(top.followers);
 
   return (
     <div className="select-none">
@@ -288,7 +299,7 @@ export default function KolSwipeDeck({
         {deck.slice(1, 3).map((k, i) => (
           <div
             key={`${k.handle}-stack-${i}`}
-            className="absolute inset-0 rounded-lg border-2 border-neon/20 bg-card"
+            className="gta-poster-frame absolute inset-0 rounded-sm bg-card"
             style={{
               transform: `translate3d(0, ${(i + 1) * 11}px, 0) scale(${1 - (i + 1) * 0.045})`,
               zIndex: 10 - i,
@@ -308,9 +319,13 @@ export default function KolSwipeDeck({
           onPointerUp={finishDrag}
           onPointerCancel={resetDrag}
         >
+          {/*
+            Static gta-poster-frame shadow rides on the same GPU layer as
+            transform — never mutate box-shadow mid-drag (PR #520).
+          */}
           <div
             ref={cardLayerRef}
-            className="relative flex h-full w-full flex-col overflow-hidden rounded-lg border-2 border-neon/40 bg-card shadow-xl will-change-transform"
+            className="gta-poster-frame relative flex h-full w-full flex-col overflow-hidden rounded-sm bg-card will-change-transform"
             style={{
               transform: "translate3d(0, 0, 0)",
               backfaceVisibility: "hidden",
@@ -325,7 +340,7 @@ export default function KolSwipeDeck({
                 className="absolute inset-0 h-full w-full object-cover"
                 onReady={() => setReadyHandle(top.handle)}
               />
-              <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black via-black/70 to-transparent" />
+              <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black via-black/75 to-transparent" />
 
               {!cardReady && (
                 <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-black/20">
@@ -333,29 +348,42 @@ export default function KolSwipeDeck({
                 </div>
               )}
 
-              {top.status && (
+              {/* Wanted heat + status — top strip */}
+              <div className="absolute left-3 top-3 z-[6] flex flex-col gap-1">
                 <div
-                  className={`absolute top-3 right-3 rounded-md border px-2 py-0.5 font-orbitron text-[10px] uppercase tracking-[0.14em] ${
-                    top.status === "live"
-                      ? "border-neon/50 bg-black/70 text-neon"
-                      : top.status === "pending"
-                        ? "border-amber-400/40 bg-black/70 text-amber-300"
-                        : "border-white/20 bg-black/60 text-zinc-300"
-                  }`}
+                  className="gta-wanted-stars"
+                  aria-label={`Heat level ${stars} of 5`}
+                  title={`Heat ${stars}/5`}
                 >
-                  {top.status === "live" ? "LIVE" : top.status.toUpperCase()}
+                  {"★★★★★".slice(0, stars)}
+                  <span className="text-white/25">
+                    {"★★★★★".slice(stars)}
+                  </span>
                 </div>
-              )}
+                {top.status && (
+                  <div
+                    className={`w-fit border px-2 py-0.5 font-orbitron text-[10px] uppercase tracking-[0.14em] ${
+                      top.status === "live"
+                        ? "border-neon/50 bg-black/80 text-neon"
+                        : top.status === "pending"
+                          ? "border-amber-400/40 bg-black/80 text-amber-300"
+                          : "border-white/20 bg-black/70 text-[#fff8e7]/80"
+                    }`}
+                  >
+                    {top.status === "live" ? "LIVE" : top.status.toUpperCase()}
+                  </div>
+                )}
+              </div>
 
               {/* WASTED-style stamps — opacity/transform only (composited) */}
               <div
                 ref={hintRightRef}
-                className="absolute right-4 top-6 border-[3px] border-neon bg-black/80 px-3.5 py-1 font-orbitron text-xl font-black tracking-wide text-neon"
+                className="gta-stamp absolute right-3 top-8 border-neon text-2xl text-neon sm:text-[1.65rem]"
                 style={{
                   opacity: showRightHint ? 1 : 0,
                   transform: showRightHint
-                    ? "rotate(12deg) scale(1)"
-                    : "rotate(12deg) scale(0.9)",
+                    ? "rotate(14deg) scale(1)"
+                    : "rotate(14deg) scale(0.88)",
                   transition: "opacity 120ms ease, transform 120ms ease",
                   willChange: "opacity, transform",
                 }}
@@ -364,12 +392,12 @@ export default function KolSwipeDeck({
               </div>
               <div
                 ref={hintLeftRef}
-                className="absolute left-4 top-6 border-[3px] border-red-500 bg-black/80 px-3.5 py-1 font-orbitron text-xl font-black tracking-wide text-red-400"
+                className="gta-stamp absolute left-3 top-8 border-[#ff2d55] text-2xl text-[#ff6b81] sm:text-[1.65rem]"
                 style={{
                   opacity: showLeftHint ? 1 : 0,
                   transform: showLeftHint
-                    ? "rotate(-12deg) scale(1)"
-                    : "rotate(-12deg) scale(0.9)",
+                    ? "rotate(-14deg) scale(1)"
+                    : "rotate(-14deg) scale(0.88)",
                   transition: "opacity 120ms ease, transform 120ms ease",
                   willChange: "opacity, transform",
                 }}
@@ -377,22 +405,24 @@ export default function KolSwipeDeck({
                 SHIT
               </div>
 
-              {/* GTA lower-third nameplate */}
-              <div className="absolute inset-x-0 bottom-0 px-3 pb-3 pt-8">
+              {/* GTA lower-third nameplate banner */}
+              <div className="gta-nameplate absolute inset-x-0 bottom-0 px-3 pb-3 pt-10">
+                <div className="mb-1.5 border-y-2 border-neon/70 bg-black/70 px-2 py-1">
+                  <div className="truncate font-orbitron text-sm font-black uppercase tracking-[0.14em] text-[#fff8e7] sm:text-base">
+                    {top.displayName || `@${top.handle}`}
+                  </div>
+                </div>
                 <div className="flex items-end justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="truncate text-lg font-bold text-white sm:text-xl">
-                      {top.displayName || `@${top.handle}`}
-                    </div>
                     <div className="font-mono text-sm text-neon-blue">
                       @{top.handle}
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
-                    <div className="font-led text-base text-neon tabular-nums tracking-tight">
+                    <div className="font-led text-base text-neon tabular-nums tracking-tight gta-led-glow">
                       <LedNum>{fmtFollowers(top.followers)}</LedNum>
                     </div>
-                    <div className="font-orbitron text-[8px] uppercase tracking-[0.16em] text-zinc-500">
+                    <div className="font-orbitron text-[8px] uppercase tracking-[0.16em] text-[#b8c7bc]">
                       followers
                     </div>
                   </div>
@@ -400,7 +430,7 @@ export default function KolSwipeDeck({
                 <div className="mt-2 flex items-center gap-2">
                   <Link
                     href={`/kols/${encodeURIComponent(top.handle)}`}
-                    className="inline-flex min-h-9 items-center gap-1 rounded-md border border-white/20 bg-black/50 px-3 py-1.5 text-xs text-zinc-200 hover:border-neon/40"
+                    className="inline-flex min-h-11 items-center gap-1 border border-white/25 bg-black/60 px-3 py-1.5 text-xs font-semibold text-[#fff8e7] hover:border-neon/40"
                     onClick={(e) => e.stopPropagation()}
                     onPointerDown={(e) => e.stopPropagation()}
                   >
@@ -413,7 +443,7 @@ export default function KolSwipeDeck({
                       e.stopPropagation();
                       swipeManual("right");
                     }}
-                    className="ml-auto inline-flex min-h-9 items-center gap-1 rounded-md border border-neon/70 bg-neon/15 px-3 py-1.5 text-xs font-semibold text-neon hover:bg-neon/25 active:scale-95 transition"
+                    className="ml-auto inline-flex min-h-11 items-center gap-1 border-2 border-neon/70 bg-neon/15 px-3 py-1.5 text-xs font-bold text-neon hover:bg-neon/25 active:scale-95 transition"
                   >
                     Recommend <EmojiIcon size={12}>💚</EmojiIcon>
                   </button>
@@ -428,27 +458,27 @@ export default function KolSwipeDeck({
         <button
           type="button"
           onClick={() => swipeManual("left")}
-          className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-red-900/70 bg-red-950/40 text-red-400 transition hover:border-red-500/70 active:scale-95"
+          className="flex h-14 w-14 items-center justify-center border-2 border-[#ff2d55]/70 bg-[#1a060c] text-[#ff6b81] shadow-[3px_3px_0_#0a0a0f] transition hover:border-[#ff2d55] active:scale-95"
           aria-label="Swipe left — SHIT"
         >
           <EmojiIcon size={26}>💀</EmojiIcon>
         </button>
 
-        <div className="min-w-[4.5rem] text-center font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
-          <span className="text-zinc-300">{remaining}</span> left
+        <div className="min-w-[4.5rem] text-center font-orbitron text-[10px] uppercase tracking-[0.2em] text-[#b8c7bc]">
+          <span className="font-led text-[#fff8e7]">{remaining}</span> left
         </div>
 
         <button
           type="button"
           onClick={() => swipeManual("right")}
-          className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-neon/70 bg-neon/15 text-neon transition hover:border-neon active:scale-95 shadow-[0_0_24px_rgba(57,255,20,0.15)]"
+          className="flex h-14 w-14 items-center justify-center border-2 border-neon/70 bg-neon/15 text-neon shadow-[3px_3px_0_#0a0a0f] transition hover:border-neon active:scale-95"
           aria-label="Swipe right — HIT / recommend"
         >
           <EmojiIcon size={26}>💚</EmojiIcon>
         </button>
       </div>
 
-      <p className="mt-1.5 pb-1 text-center text-[10px] text-zinc-500">
+      <p className="mt-1.5 pb-1 text-center text-[10px] text-[#b8c7bc]">
         Swipe or tap · right = HIT · left = SHIT
       </p>
     </div>

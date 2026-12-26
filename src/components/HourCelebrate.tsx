@@ -1,6 +1,5 @@
 "use client";
 
-import { PLAY_PRODUCT } from "@/lib/hour-product";
 import { hourSettleTweet, knownTokenX } from "@/lib/token-x-copy";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -42,12 +41,6 @@ export type HourSettlePayload = {
   };
 };
 
-function shortAddr(w: string | null) {
-  if (!w) return "Treasury";
-  if (w.length < 12) return w;
-  return `${w.slice(0, 4)}…${w.slice(-4)}`;
-}
-
 function fmtPct(n: number | null) {
   if (n == null || !Number.isFinite(n)) return "—";
   return `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
@@ -56,6 +49,12 @@ function fmtPct(n: number | null) {
 function fmtAmt(n: number | null) {
   if (n == null) return "—";
   return n.toLocaleString(undefined, { maximumFractionDigits: 0 });
+}
+
+/** Deterministic 0..1 from index — keeps render pure (no Math.random). */
+function rainUnit(i: number, salt: number) {
+  const x = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
+  return x - Math.floor(x);
 }
 
 /** Noto confetti rain — HIT then SHIT packs */
@@ -69,12 +68,13 @@ function EmojiRain({ pack }: { pack: "hit" | "shit" | "both" }) {
           : ["🎯", "💀", "✨", "💀", "🟩"];
     return Array.from({ length: 28 }, (_, i) => ({
       id: i,
-      left: Math.random() * 100,
-      delay: Math.random() * 0.55,
-      size: 16 + Math.random() * 24,
-      duration: 1.2 + Math.random() * 1.5,
-      spin: (Math.random() > 0.5 ? 1 : -1) * (160 + Math.random() * 300),
-      char: pool[Math.floor(Math.random() * pool.length)]!,
+      left: rainUnit(i, 1) * 100,
+      delay: rainUnit(i, 2) * 0.55,
+      size: 16 + rainUnit(i, 3) * 24,
+      duration: 1.2 + rainUnit(i, 4) * 1.5,
+      spin:
+        (rainUnit(i, 5) > 0.5 ? 1 : -1) * (160 + rainUnit(i, 6) * 300),
+      char: pool[Math.floor(rainUnit(i, 7) * pool.length)]!,
     }));
   }, [pack]);
 
@@ -132,16 +132,16 @@ function WinnerBlock({
   const hit = kind === "hit";
   return (
     <div
-      className={`rounded-2xl border p-4 space-y-2 ${
+      className={`relative overflow-hidden rounded-xl border-2 p-3.5 space-y-2 ${
         hit
-          ? "border-green-500/50 bg-green-950/50"
-          : "border-red-500/50 bg-red-950/50"
+          ? "gta-hud-frame border-neon/60 bg-[#062010]"
+          : "gta-hud-frame gta-hud-frame-danger border-[#ff2d55]/60 bg-[#1a060c]"
       }`}
       style={{ animation: "hourpop 0.55s ease-out both" }}
     >
       <div
-        className={`text-[11px] uppercase font-bold tracking-wide flex items-center gap-1.5 ${
-          hit ? "text-green-400" : "text-red-400"
+        className={`font-orbitron text-[11px] uppercase font-black tracking-[0.16em] flex items-center gap-1.5 ${
+          hit ? "text-[#39ff14]" : "text-[#ff6b81]"
         }`}
       >
         <EmojiIcon size={18}>{hit ? "🎯" : "💀"}</EmojiIcon>
@@ -158,20 +158,20 @@ function WinnerBlock({
           {data.assetId ? (
             <Link
               href={`/token/${encodeURIComponent(data.assetId)}`}
-              className="text-lg font-bold text-white truncate hover:text-neon block"
+              className="text-lg font-bold text-[#fff8e7] truncate hover:text-neon block"
             >
               {data.symbol || data.name || "—"}
             </Link>
           ) : (
-            <div className="text-lg font-bold text-white truncate">
+            <div className="text-lg font-bold text-[#fff8e7] truncate">
               {data.symbol || data.name || "—"}
             </div>
           )}
-          <div className="text-xs text-zinc-500 truncate">{data.name}</div>
+          <div className="text-xs text-[#c8d5cc] truncate">{data.name}</div>
         </div>
         <div
-          className={`text-right font-mono font-bold text-base ${
-            hit ? "text-green-400" : "text-red-400"
+          className={`text-right font-mono font-black text-base tabular-nums ${
+            hit ? "text-[#39ff14] gta-led-glow" : "text-[#ff8fa3]"
           }`}
         >
           {fmtPct(data.pct)}
@@ -179,25 +179,33 @@ function WinnerBlock({
       </div>
       {showWallet && (
         <div
-          className="pt-2 border-t border-white/10 space-y-1.5"
+          className="pt-2 border-t border-white/25 space-y-1.5"
           style={{ animation: "hourpop 0.45s ease-out 0.15s both" }}
         >
-          <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-orbitron">
+          <div className="text-[10px] uppercase tracking-[0.18em] text-[#c8d5cc] font-orbitron font-bold">
             Prize distribution
           </div>
-          <div className="font-mono text-sm text-neon break-all">
+          <div
+            className={`font-mono text-sm break-all font-bold ${
+              hit ? "text-[#39ff14]" : "text-[#ff8fa3]"
+            }`}
+          >
             {data.winner ? data.winner : "→ house / empty pot"}
           </div>
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
-            <span className="text-zinc-400">Winner</span>
-            <span className="text-white font-mono font-bold">
+            <span className="text-[#c8d5cc] font-orbitron uppercase tracking-wider text-[10px]">
+              Winner
+            </span>
+            <span className="text-[#fff8e7] font-mono font-black">
               {fmtAmt(data.prize)} ${SHIT_SYMBOL}
             </span>
             {data.fee != null && data.fee > 0 && (
               <>
-                <span className="text-zinc-600">·</span>
-                <span className="text-zinc-500">house</span>
-                <span className="text-zinc-300 font-mono">{fmtAmt(data.fee)}</span>
+                <span className="text-[#c8d5cc]">·</span>
+                <span className="text-[#c8d5cc] font-semibold">house</span>
+                <span className="text-[#fff8e7] font-mono font-black">
+                  {fmtAmt(data.fee)}
+                </span>
               </>
             )}
           </div>
@@ -211,7 +219,7 @@ function WinnerBlock({
               on-chain payout {data.sig.slice(0, 10)}… →
             </a>
           ) : (
-            <p className="text-[11px] text-zinc-600">No winner payout this side</p>
+            <p className="text-[11px] text-[#c8d5cc]">No winner payout this side</p>
           )}
           {data.vrf && (
             <VrfProofLinks vrf={data.vrf} className="pt-1" />
@@ -322,15 +330,15 @@ export default function HourCelebrate({
       {rain && <EmojiRain pack={rain} />}
 
       <div
-        className="relative z-10 flex w-full max-w-md flex-col overflow-hidden rounded-2xl border-2 border-neon/50 bg-[#0a0a0f] shadow-[0_0_60px_rgba(57,255,20,0.18)] max-h-[calc(100dvh-1.5rem-env(safe-area-inset-bottom,0px))]"
+        className="gta-hud-frame relative z-10 flex w-full max-w-md flex-col overflow-hidden rounded-xl border-2 border-neon/70 bg-[#0a0a0f] shadow-[0_0_60px_rgba(57,255,20,0.22),6px_6px_0_#050508] max-h-[calc(100dvh-1.5rem-env(safe-area-inset-bottom,0px))]"
         style={{ animation: "hourpop 0.4s ease-out both" }}
       >
         {/* Pinned header — GTA mission passed */}
-        <div className="relative shrink-0 border-b border-neon/20 px-4 pb-3 pt-4 text-center sm:px-5">
+        <div className="relative shrink-0 border-b-2 border-neon/35 bg-gradient-to-b from-neon/10 to-transparent px-4 pb-3 pt-4 text-center sm:px-5">
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/5 hover:text-white"
+            className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-lg text-[#b8c7bc] hover:bg-white/5 hover:text-[#fff8e7]"
             aria-label="Close"
           >
             <span className="text-2xl leading-none" aria-hidden>
@@ -344,15 +352,33 @@ export default function HourCelebrate({
             <EmojiIcon size={26}>🎯</EmojiIcon>
             <EmojiIcon size={26}>💀</EmojiIcon>
           </div>
-          <h2 className="mt-1 font-orbitron text-lg font-black uppercase tracking-[0.12em] text-neon sm:text-xl">
+          <h2 className="mt-1 font-orbitron text-lg font-black uppercase tracking-[0.18em] text-neon gta-led-glow sm:text-xl">
             Mission passed
           </h2>
-          <p className="text-[10px] font-orbitron uppercase tracking-[0.18em] text-zinc-500">
+          <p className="gta-mission-strip mt-0.5 text-[9px] text-[#fff8e7]/90">
             Public finalize
           </p>
-          <p className="mt-0.5 font-mono text-xs text-zinc-500">
+          <p className="mt-1 font-mono text-xs text-[#b8c7bc]">
             {payload.hourLabel || payload.utcHour}
           </p>
+          {/* RESPECT + reward callout */}
+          <div className="mx-auto mt-2.5 inline-flex max-w-full items-center gap-2 border border-neon/50 bg-black/60 px-3 py-1.5">
+            <span className="font-orbitron text-[10px] font-black uppercase tracking-[0.2em] text-neon">
+              Respect +
+            </span>
+            <span className="h-3 w-px bg-neon/40" aria-hidden />
+            <span className="font-led text-sm font-black tabular-nums text-[#fff8e7] gta-led-glow">
+              {fmtAmt(
+                (payload.hit.prize || 0) +
+                  (payload.shit.prize || 0) +
+                  (payload.hit.fee || 0) +
+                  (payload.shit.fee || 0)
+              )}
+            </span>
+            <span className="font-orbitron text-[9px] uppercase tracking-wider text-[#b8c7bc]">
+              ${SHIT_SYMBOL}
+            </span>
+          </div>
         </div>
 
         {/* Scrollable body */}
@@ -362,7 +388,7 @@ export default function HourCelebrate({
               <EmojiIcon size={36} className="animate-spin" label="Revealing">
                 💫
               </EmojiIcon>
-              <p className="text-sm text-zinc-400">
+              <p className="text-sm text-[#b8c7bc]">
                 Finalizing · distributing prizes…
               </p>
             </div>
@@ -377,7 +403,7 @@ export default function HourCelebrate({
         </div>
 
         {/* Pinned footer actions — always reachable */}
-        <div className="shrink-0 space-y-2 border-t border-border/80 bg-[#0a0a0f] px-4 py-3 sm:px-5">
+        <div className="shrink-0 space-y-2 border-t-2 border-neon/25 bg-[#0a0a0f] px-4 py-3 sm:px-5">
           {actionsReady ? (
             <>
               <a
@@ -399,7 +425,7 @@ export default function HourCelebrate({
                 </Link>
                 <Link
                   href={`/play/${encodeURIComponent(payload.utcHour)}`}
-                  className="flex min-h-11 items-center justify-center rounded-xl border border-border text-sm text-zinc-300 hover:bg-zinc-900"
+                  className="flex min-h-11 items-center justify-center rounded-xl border border-white/25 text-sm text-[#fff8e7]/90 hover:bg-zinc-900"
                   onClick={onClose}
                 >
                   Full receipt
@@ -408,7 +434,7 @@ export default function HourCelebrate({
               <button
                 type="button"
                 onClick={onClose}
-                className="flex min-h-11 w-full items-center justify-center text-sm text-zinc-500 hover:text-white"
+                className="flex min-h-11 w-full items-center justify-center text-sm text-[#b8c7bc] hover:text-[#fff8e7]"
               >
                 Close
               </button>
@@ -417,7 +443,7 @@ export default function HourCelebrate({
             <button
               type="button"
               onClick={onClose}
-              className="flex min-h-11 w-full items-center justify-center text-sm text-zinc-500 hover:text-white"
+              className="flex min-h-11 w-full items-center justify-center text-sm text-[#b8c7bc] hover:text-[#fff8e7]"
             >
               Skip
             </button>

@@ -67,13 +67,13 @@ export default function KolsClient({
             placeholder="Search…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-2.5 py-2 text-sm placeholder:text-zinc-600"
+            className="min-h-11 min-w-0 flex-1 border border-neon/25 bg-[#0a0a0f] px-2.5 py-2 text-sm text-[#fff8e7] placeholder:text-[#b8c7bc]/70"
           />
 
           <select
             value={minFollowers}
             onChange={(e) => setMinFollowers(Number(e.target.value))}
-            className="min-h-11 w-[5.5rem] shrink-0 rounded-xl border border-border bg-background px-1.5 py-2 text-[11px] sm:w-auto sm:px-3 sm:text-sm"
+            className="min-h-11 w-[5.5rem] shrink-0 border border-neon/25 bg-[#0a0a0f] px-1.5 py-2 text-[11px] text-[#fff8e7] sm:w-auto sm:px-3 sm:text-sm"
             aria-label="Follower size"
           >
             <option value={0}>Any</option>
@@ -87,17 +87,17 @@ export default function KolsClient({
         <button
           type="button"
           onClick={() => openRecommendModal()}
-          className="min-h-11 w-full shrink-0 rounded-xl bg-neon px-4 py-2 text-sm font-bold text-black active:scale-[0.98] shadow-[0_0_20px_rgba(57,255,20,0.15)] sm:w-auto"
+          className="min-h-11 w-full shrink-0 border-2 border-black/30 bg-neon px-4 py-2 text-sm font-bold text-black shadow-[3px_3px_0_#050508] active:scale-[0.98] sm:w-auto"
         >
           + Recommend
         </button>
       </div>
 
-      <div className="mb-2 flex items-center justify-between px-1">
-        <div className="font-orbitron text-[10px] uppercase tracking-[0.22em] text-neon/85">
+      <div className="mb-2 flex items-center justify-between gap-2 px-1">
+        <div className="gta-mission-strip min-w-0 truncate text-[10px] text-neon">
           {deckLabel}
         </div>
-        <div className="font-mono text-[10px] text-zinc-500">
+        <div className="shrink-0 font-mono text-[10px] text-[#b8c7bc]">
           {filtered.length} cards
           {filtered.length !== initialKols.length
             ? ` · filtered from ${initialKols.length}`
