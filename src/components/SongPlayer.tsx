@@ -15,8 +15,11 @@ import styles from "./SongPlayer.module.css";
 
 const AUDIO_SRC = "/audio/tokenshit.mp3";
 const MUTE_KEY = "tokenshit_song_muted";
+const PAUSE_KEY = "tokenshit_song_paused";
 const VOL_KEY = "tokenshit_song_volume";
 const PREFS_EVENT = "tokenshit:song-prefs";
+
+const UNLOCK_EVENTS = ["pointerdown", "touchstart", "keydown"] as const;
 
 type SongPlayerCtx = {
   playing: boolean;
@@ -32,6 +35,14 @@ const Ctx = createContext<SongPlayerCtx | null>(null);
 function readMuted(): boolean {
   try {
     return localStorage.getItem(MUTE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function readPaused(): boolean {
+  try {
+    return localStorage.getItem(PAUSE_KEY) === "1";
   } catch {
     return false;
   }
@@ -58,6 +69,15 @@ function writeMuted(next: boolean) {
   window.dispatchEvent(new Event(PREFS_EVENT));
 }
 
+function writePaused(next: boolean) {
+  try {
+    localStorage.setItem(PAUSE_KEY, next ? "1" : "0");
+  } catch {
+    /* ignore */
+  }
+  window.dispatchEvent(new Event(PREFS_EVENT));
+}
+
 function writeVolume(next: number) {
   try {
     localStorage.setItem(VOL_KEY, String(next));
@@ -76,8 +96,13 @@ function subscribePrefs(onChange: () => void) {
   };
 }
 
+function userOptedOutOfAutoplay(): boolean {
+  return readPaused() || readMuted();
+}
+
 export function SongPlayerProvider({ children }: { children: ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const removeUnlockRef = useRef<(() => void) | null>(null);
   const [playing, setPlaying] = useState(false);
   const muted = useSyncExternalStore(subscribePrefs, readMuted, () => false);
   const volume = useSyncExternalStore(subscribePrefs, readVolume, () => 0.7);
@@ -94,13 +119,81 @@ export function SongPlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const el = audioRef.current;
     if (!el) return;
-    const onPlay = () => setPlaying(true);
+
+    let unlockAttached = false;
+
+    const removeUnlock = () => {
+      if (!unlockAttached) return;
+      unlockAttached = false;
+      for (const evt of UNLOCK_EVENTS) {
+        window.removeEventListener(evt, onUnlock, true);
+      }
+      removeUnlockRef.current = null;
+    };
+    removeUnlockRef.current = removeUnlock;
+
+    const onPlay = () => {
+      setPlaying(true);
+      removeUnlock();
+    };
     const onPause = () => setPlaying(false);
     const onEnded = () => setPlaying(false);
+
+    const tryPlay = () => {
+      const p = el.play();
+      if (p && typeof p.catch === "function") {
+        return p.catch(() => {
+          setPlaying(false);
+        });
+      }
+      return Promise.resolve();
+    };
+
+    const onUnlock = (e: Event) => {
+      // Player controls own this gesture (play / pause / mute) — don't steal it.
+      if (e.target instanceof Element && e.target.closest("[data-song-player]")) {
+        return;
+      }
+      if (userOptedOutOfAutoplay()) {
+        removeUnlock();
+        return;
+      }
+      removeUnlock();
+      void tryPlay();
+    };
+
+    const attachUnlock = () => {
+      if (unlockAttached || userOptedOutOfAutoplay()) return;
+      unlockAttached = true;
+      for (const evt of UNLOCK_EVENTS) {
+        window.addEventListener(evt, onUnlock, { capture: true });
+      }
+      removeUnlockRef.current = removeUnlock;
+    };
+
     el.addEventListener("play", onPlay);
     el.addEventListener("pause", onPause);
     el.addEventListener("ended", onEnded);
+
+    // Autoplay on mount unless the user previously paused or muted.
+    if (!userOptedOutOfAutoplay()) {
+      const p = el.play();
+      if (p && typeof p.then === "function") {
+        void p.then(
+          () => {
+            // play event will sync UI + clear any unlock listeners
+          },
+          () => {
+            // Browser blocked unmuted autoplay (e.g. NotAllowedError).
+            setPlaying(false);
+            attachUnlock();
+          }
+        );
+      }
+    }
+
     return () => {
+      removeUnlock();
       el.removeEventListener("play", onPlay);
       el.removeEventListener("pause", onPause);
       el.removeEventListener("ended", onEnded);
@@ -111,17 +204,25 @@ export function SongPlayerProvider({ children }: { children: ReactNode }) {
     const el = audioRef.current;
     if (!el) return;
     if (el.paused) {
+      writePaused(false);
       const p = el.play();
       if (p && typeof p.catch === "function") {
         p.catch(() => setPlaying(false));
       }
     } else {
+      writePaused(true);
+      removeUnlockRef.current?.();
       el.pause();
     }
   }, []);
 
   const toggleMute = useCallback(() => {
-    writeMuted(!readMuted());
+    const next = !readMuted();
+    writeMuted(next);
+    if (next) {
+      // Explicit mute: stop waiting to auto-start on first interaction.
+      removeUnlockRef.current?.();
+    }
   }, []);
 
   const setVolume = useCallback((v: number) => {
@@ -188,6 +289,7 @@ export function SongPlayerControl({
     return (
       <button
         type="button"
+        data-song-player
         onClick={togglePlay}
         aria-label={playing ? "Pause TokenShit FM" : "Play TokenShit FM"}
         title={playing ? "Pause TOKENSHIT FM" : "Play TOKENSHIT FM"}
@@ -217,6 +319,7 @@ export function SongPlayerControl({
 
   return (
     <div
+      data-song-player
       className={`inline-flex h-8 items-center gap-1 rounded-full border border-zinc-700/80 bg-zinc-950/90 pl-2 pr-1 shadow-[0_0_0_1px_rgba(57,255,20,0.08)] backdrop-blur-md ${
         playing ? "border-neon/40 shadow-[0_0_12px_rgba(57,255,20,0.18)]" : ""
       }`}
