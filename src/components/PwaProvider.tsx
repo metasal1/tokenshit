@@ -171,7 +171,8 @@ export default function PwaProvider({
         <div
           className="fixed left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[90] rounded-xl border border-neon/40 bg-zinc-950/95 backdrop-blur-xl p-4 shadow-2xl space-y-3"
           style={{
-            bottom: "max(1rem, env(safe-area-inset-bottom, 0px))",
+            bottom:
+              "calc(4.5rem + env(safe-area-inset-bottom, 0px) + var(--footer-ticker-h, 0px))",
           }}
           role="dialog"
           aria-label={title}

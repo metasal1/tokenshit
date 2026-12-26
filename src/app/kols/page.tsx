@@ -30,8 +30,8 @@ export default async function KolsPage() {
   let loadError: string | null = null;
   try {
     const [deck, approved] = await Promise.all([
-      listSwipeDeckKols(50),
-      listApprovedKols(150),
+      listSwipeDeckKols(500),
+      listApprovedKols(500),
     ]);
     deckRaw = deck.kols;
     source = deck.source;
@@ -50,7 +50,7 @@ export default async function KolsPage() {
   }));
 
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:pt-10">
+    <main className="mx-auto w-full max-w-2xl px-4 pb-[max(5rem,calc(2rem+var(--footer-ticker-h,0px)))] pt-6 sm:pt-10">
       <div className="mb-6 text-center">
         <p className="font-orbitron text-[10px] uppercase tracking-[0.28em] text-neon flex items-center justify-center gap-2">
           <EmojiIcon size={13}>🎯</EmojiIcon>

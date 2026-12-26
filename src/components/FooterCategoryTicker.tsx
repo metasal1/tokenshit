@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { LedNum } from "@/components/LedNum";
 
@@ -9,10 +9,49 @@ type Lane = { key: string; label: string; count: number; items: Item[] };
 
 const STORE = "tokenshit_footer_tickers";
 const ROW = 26;
+const PREFS_EVENT = "tokenshit:footer-tickers";
 
 function fmtPct(n: number) {
   const sign = n > 0 ? "+" : "";
   return `${sign}${n.toFixed(1)}%`;
+}
+
+function isMobileViewport() {
+  if (typeof window === "undefined") return true;
+  return window.matchMedia("(max-width: 767px)").matches;
+}
+
+function readTickerOpen(): boolean {
+  try {
+    const v = localStorage.getItem(STORE);
+    if (v === "1") return true;
+    if (v === "0") return false;
+  } catch {
+    /* */
+  }
+  // First visit: collapsed on mobile so Lock / KOL actions stay clear.
+  return !isMobileViewport();
+}
+
+function writeTickerOpen(next: boolean) {
+  try {
+    localStorage.setItem(STORE, next ? "1" : "0");
+  } catch {
+    /* */
+  }
+  window.dispatchEvent(new Event(PREFS_EVENT));
+}
+
+function subscribeTickerOpen(onChange: () => void) {
+  window.addEventListener(PREFS_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  const mq = window.matchMedia("(max-width: 767px)");
+  mq.addEventListener("change", onChange);
+  return () => {
+    window.removeEventListener(PREFS_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+    mq.removeEventListener("change", onChange);
+  };
 }
 
 function LaneTape({
@@ -83,24 +122,36 @@ function LaneTape({
 
 export default function FooterCategoryTicker() {
   const [lanes, setLanes] = useState<Lane[] | null>(null);
-  const [open, setOpen] = useState(true);
+  const open = useSyncExternalStore(
+    subscribeTickerOpen,
+    readTickerOpen,
+    () => false
+  );
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
+  // Publish measured ticker height so play/kols/main padding never guess.
   useEffect(() => {
-    try {
-      const v = localStorage.getItem(STORE);
-      if (v === "0") setOpen(false);
-    } catch {
-      /* */
-    }
-  }, []);
+    const el = rootRef.current;
+    if (!el) return;
 
-  useEffect(() => {
-    const h = open ? ROW * 4 : ROW;
-    document.documentElement.style.setProperty("--footer-ticker-h", `${h}px`);
+    const publish = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      document.documentElement.style.setProperty(
+        "--footer-ticker-h",
+        `${Math.max(0, h)}px`
+      );
+    };
+
+    publish();
+    const ro = new ResizeObserver(() => publish());
+    ro.observe(el);
+    window.addEventListener("resize", publish);
     return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", publish);
       document.documentElement.style.removeProperty("--footer-ticker-h");
     };
-  }, [open]);
+  }, [open, lanes]);
 
   useEffect(() => {
     let alive = true;
@@ -121,21 +172,14 @@ export default function FooterCategoryTicker() {
   }, []);
 
   const toggle = () => {
-    setOpen((v) => {
-      const next = !v;
-      try {
-        localStorage.setItem(STORE, next ? "1" : "0");
-      } catch {
-        /* */
-      }
-      return next;
-    });
+    writeTickerOpen(!open);
   };
 
   const list = lanes || [];
 
   return (
     <div
+      ref={rootRef}
       className="fixed inset-x-0 z-40 pointer-events-auto bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] md:bottom-0"
       role="region"
       aria-label="Category tickers"
@@ -173,12 +217,15 @@ export default function FooterCategoryTicker() {
           className="flex h-[26px] w-full items-center justify-between gap-2 border-t border-border/70 bg-zinc-950/95 px-3 font-mono text-[10px] text-zinc-400 hover:text-zinc-200"
         >
           <span className="truncate">
-            {(list.length ? list : [
-              { label: "Stocks", count: 0 },
-              { label: "Majors", count: 0 },
-              { label: "Metals", count: 0 },
-              { label: "RWA", count: 0 },
-            ]).map((l, i) => (
+            {(list.length
+              ? list
+              : [
+                  { label: "Stocks", count: 0 },
+                  { label: "Majors", count: 0 },
+                  { label: "Metals", count: 0 },
+                  { label: "RWA", count: 0 },
+                ]
+            ).map((l, i) => (
               <span key={l.label}>
                 {i ? " · " : ""}
                 <span className="text-neon">{l.label}</span>{" "}

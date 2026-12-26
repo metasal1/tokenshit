@@ -1000,7 +1000,7 @@ export default function DayGamePanel({
         </div>
 
         <div
-          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2 ${
+          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2 pb-6 ${
             side === "hit" ? "cursor-hit" : "cursor-shit"
           }`}
         >
@@ -1105,7 +1105,7 @@ export default function DayGamePanel({
 
       {/* Dock */}
       <div
-        className={`shrink-0 space-y-2 rounded-b-3xl border border-t-0 px-3 pb-[max(0.6rem,env(safe-area-inset-bottom))] pt-2.5 ${
+        className={`shrink-0 space-y-2 rounded-b-3xl border border-t-0 px-3 pb-2.5 pt-2.5 ${
           justPlayed
             ? "border-neon/50 bg-neon/10 lock-flash"
             : "border-neon/30 bg-[#0c0c12]"
