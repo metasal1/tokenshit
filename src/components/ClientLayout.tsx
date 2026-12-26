@@ -295,8 +295,8 @@ function Layout({ children }: { children: React.ReactNode }) {
     <nav className="sticky top-0 z-[70] border-b border-border bg-background/95 backdrop-blur-xl pt-[env(safe-area-inset-top,0px)]">
       <div ref={headerBarRef}>
       <HeaderTicker />
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 sm:px-4 py-2.5 sm:py-3">
-        <Link href="/" className="flex items-center group shrink-0" aria-label="TOKEN$HIT home">
+      <div className="mx-auto flex max-w-7xl min-w-0 items-center justify-between gap-1.5 px-2.5 sm:gap-2 sm:px-4 py-2.5 sm:py-3">
+        <Link href="/" className="flex min-w-0 items-center group shrink" aria-label="TOKEN$HIT home">
           <AnimatedLogo size="nav" />
         </Link>
 
@@ -393,15 +393,15 @@ function Layout({ children }: { children: React.ReactNode }) {
           {mounted && <LoginButton />}
         </div>
 
-        {/* Tablet / phone top bar */}
-        <div className="flex md:hidden items-center gap-1.5">
+        {/* Tablet / phone top bar — keep ≤360px without sideways scroll */}
+        <div className="flex md:hidden shrink-0 items-center gap-1">
           <SongPlayerControl compact />
-          <ShitBalanceBadge />
+          <ShitBalanceBadge className="max-[379px]:hidden" />
           {mounted && <LoginButton />}
           <button
             type="button"
             onClick={() => setMenuOpen(!menuOpen)}
-            className="p-2 text-zinc-400 hover:text-white transition-colors rounded-lg border border-transparent hover:border-border"
+            className="flex h-11 w-11 items-center justify-center text-zinc-400 hover:text-white transition-colors rounded-lg border border-transparent hover:border-border"
             aria-label={menuOpen ? "Close menu" : "Open menu"}
             aria-expanded={menuOpen}
           >

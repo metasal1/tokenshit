@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePrivy } from "@privy-io/react-auth";
 import { EmojiIcon } from "@/components/EmojiIcon";
 import { kolAvatarSrc } from "@/lib/kol-avatar";
@@ -21,6 +21,8 @@ type LookupOk = {
   meetsMin: boolean;
 };
 
+const LOOKUP_CLIENT_TIMEOUT_MS = 7_000;
+
 export default function KolRecommendModal({
   open,
   onClose,
@@ -35,28 +37,43 @@ export default function KolRecommendModal({
   const [msg, setMsg] = useState<string | null>(null);
   const [avatarBroken, setAvatarBroken] = useState(false);
 
+  const lookupAbortRef = useRef<AbortController | null>(null);
+  const lookupGenRef = useRef(0);
+  const submitAbortRef = useRef<AbortController | null>(null);
+
   const twitter =
     user?.twitter?.username?.replace(/^@/, "").toLowerCase() || null;
 
+  function abortLookup() {
+    lookupAbortRef.current?.abort();
+    lookupAbortRef.current = null;
+  }
+
   async function runLookup(h: string) {
     if (!h) return;
+    abortLookup();
+    const gen = ++lookupGenRef.current;
+    const ctrl = new AbortController();
+    lookupAbortRef.current = ctrl;
+
     setErr(null);
     setMsg(null);
     setLookup(null);
     setAvatarBroken(false);
     setBusy("lookup");
+
+    const timer = window.setTimeout(() => ctrl.abort(), LOOKUP_CLIENT_TIMEOUT_MS);
     try {
-      const ctrl = new AbortController();
-      const t = window.setTimeout(() => ctrl.abort(), 12_000);
       const res = await fetch(
         `/api/kols/nominate?handle=${encodeURIComponent(h)}`,
         { cache: "no-store", signal: ctrl.signal }
       );
-      window.clearTimeout(t);
+      if (gen !== lookupGenRef.current) return;
       const j = (await res.json().catch(() => ({}))) as LookupOk & {
         error?: string;
         ok?: boolean;
       };
+      if (gen !== lookupGenRef.current) return;
       if (res.ok && j.ok) {
         setLookup(j as LookupOk);
         if (!j.meetsMin) {
@@ -65,24 +82,29 @@ export default function KolRecommendModal({
           );
         }
       } else {
-        setErr(j.error || "Lookup failed");
+        setErr(j.error || "Lookup failed — try again");
       }
     } catch (e: unknown) {
-      const name = e instanceof Error ? e.name : "";
-      setErr(
-        name === "AbortError"
-          ? "X lookup timed out. Try again in a moment."
-          : e instanceof Error
-            ? e.message
-            : "Lookup failed"
-      );
+      if (gen !== lookupGenRef.current) return;
+      if (ctrl.signal.aborted || (e instanceof Error && e.name === "AbortError")) {
+        setErr("X lookup timed out. Check the handle and try again.");
+      } else {
+        setErr(e instanceof Error ? e.message : "Lookup failed — try again");
+      }
     } finally {
-      setBusy(null);
+      window.clearTimeout(timer);
+      if (lookupAbortRef.current === ctrl) lookupAbortRef.current = null;
+      if (gen === lookupGenRef.current) setBusy(null);
     }
   }
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      abortLookup();
+      lookupGenRef.current += 1;
+      setBusy(null);
+      return;
+    }
     const clean = prefillHandle.replace(/^@/, "").trim();
     setRaw(clean);
     setNote("");
@@ -90,12 +112,22 @@ export default function KolRecommendModal({
     setMsg(null);
     setLookup(null);
     setAvatarBroken(false);
+    setBusy(null);
     if (clean) {
       const t = window.setTimeout(() => {
         void runLookup(clean);
       }, 60);
-      return () => window.clearTimeout(t);
+      return () => {
+        window.clearTimeout(t);
+        abortLookup();
+        lookupGenRef.current += 1;
+      };
     }
+    return () => {
+      abortLookup();
+      lookupGenRef.current += 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional open/prefill gate
   }, [open, prefillHandle]);
 
   useEffect(() => {
@@ -106,6 +138,13 @@ export default function KolRecommendModal({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
+
+  useEffect(() => {
+    return () => {
+      abortLookup();
+      submitAbortRef.current?.abort();
+    };
+  }, []);
 
   if (!open) return null;
 
@@ -141,6 +180,11 @@ export default function KolRecommendModal({
     }
     if (!lookup?.meetsMin) return;
 
+    submitAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    submitAbortRef.current = ctrl;
+    const timer = window.setTimeout(() => ctrl.abort(), 15_000);
+
     setBusy("submit");
     try {
       const token = await getAccessToken().catch(() => null);
@@ -162,6 +206,7 @@ export default function KolRecommendModal({
           source: "kols-page",
           accessToken: token,
         }),
+        signal: ctrl.signal,
       });
       const j = (await res.json().catch(() => ({}))) as {
         error?: string;
@@ -180,8 +225,14 @@ export default function KolRecommendModal({
         setMsg(null);
       }, 900);
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : "Submit failed");
+      if (ctrl.signal.aborted || (e instanceof Error && e.name === "AbortError")) {
+        setErr("Submit timed out — try again");
+      } else {
+        setErr(e instanceof Error ? e.message : "Submit failed");
+      }
     } finally {
+      window.clearTimeout(timer);
+      if (submitAbortRef.current === ctrl) submitAbortRef.current = null;
       setBusy(null);
     }
   }
@@ -193,7 +244,7 @@ export default function KolRecommendModal({
 
   return (
     <div
-      className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -267,6 +318,12 @@ export default function KolRecommendModal({
             )}
           </button>
 
+          {busy === "lookup" && (
+            <p className="text-[11px] text-zinc-500 text-center">
+              Checking X profile… this usually takes a few seconds.
+            </p>
+          )}
+
           {lookup && (
             <div
               className={`flex gap-3 rounded-xl border p-3 ${
@@ -329,7 +386,7 @@ export default function KolRecommendModal({
                 <button
                   type="button"
                   onClick={() => login()}
-                  className="w-full min-h-12 rounded-xl bg-neon py-3 text-sm font-bold text-black active:scale-[0.99]"
+                  className="min-h-12 w-full rounded-xl bg-neon py-3 text-sm font-bold text-black active:scale-[0.99]"
                 >
                   Sign in with X to submit
                 </button>
@@ -338,7 +395,7 @@ export default function KolRecommendModal({
                   type="button"
                   onClick={() => void doSubmit()}
                   disabled={busy !== null}
-                  className="w-full min-h-12 rounded-xl bg-neon py-3 text-sm font-bold text-black disabled:opacity-50 active:scale-[0.99] shadow-[0_0_24px_rgba(57,255,20,0.2)]"
+                  className="min-h-12 w-full rounded-xl bg-neon py-3 text-sm font-bold text-black disabled:opacity-50 active:scale-[0.99] shadow-[0_0_24px_rgba(57,255,20,0.2)]"
                 >
                   {busy === "submit" ? (
                     <span className="inline-flex items-center gap-2">
@@ -355,7 +412,20 @@ export default function KolRecommendModal({
             </>
           )}
 
-          {err && <p className="text-xs text-amber-400 leading-snug">{err}</p>}
+          {err && (
+            <div className="space-y-2">
+              <p className="text-xs text-amber-400 leading-snug">{err}</p>
+              {raw.trim() && busy === null && (
+                <button
+                  type="button"
+                  onClick={() => void runLookup(raw.trim())}
+                  className="text-[11px] font-semibold text-neon hover:underline"
+                >
+                  Retry lookup
+                </button>
+              )}
+            </div>
+          )}
           {msg && <p className="text-xs text-neon leading-snug">{msg}</p>}
         </div>
 

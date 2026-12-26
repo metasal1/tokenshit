@@ -3,7 +3,11 @@ import Link from "next/link";
 import { EmojiIcon } from "@/components/EmojiIcon";
 import KolAvatarImg from "@/components/KolAvatarImg";
 import { pageMeta } from "@/lib/seo";
-import { listApprovedKols, listSwipeDeckKols } from "@/lib/kol-noms";
+import {
+  countApprovedKols,
+  listApprovedKols,
+  listSwipeDeckKols,
+} from "@/lib/kol-noms";
 import KolsClient from "./KolsClient";
 
 export const dynamic = "force-dynamic";
@@ -27,22 +31,74 @@ export default async function KolsPage() {
   let deckRaw: Awaited<ReturnType<typeof listSwipeDeckKols>>["kols"] = [];
   let source: "pending" | "roster" = "roster";
   let approvedRaw: Awaited<ReturnType<typeof listApprovedKols>> = [];
+  let totalApproved = 0;
   let loadError: string | null = null;
   try {
-    const deck = await listSwipeDeckKols(500);
+    // Cap deck for faster mobile SSR/hydration; swipe rarely needs 500 at once
+    const [deck, approvedCount] = await Promise.all([
+      listSwipeDeckKols(100),
+      countApprovedKols(),
+    ]);
     deckRaw = deck.kols;
     source = deck.source;
-    // Reuse roster when deck already is the approved list — avoid duplicate query
+    totalApproved = approvedCount;
+    // Roster grid preview only — avoid shipping a second full deck payload
     if (source === "roster") {
-      approvedRaw = deck.kols;
+      approvedRaw = deck.kols.slice(0, 12);
     } else {
-      approvedRaw = await listApprovedKols(500);
+      approvedRaw = (await listApprovedKols(12)).slice(0, 12);
     }
   } catch (e) {
     loadError = e instanceof Error ? e.message : "Could not load KOL deck";
   }
 
-  const deckKols = deckRaw.map((k) => ({
+  type SlimKol = {
+    id?: number;
+    handle: string;
+    displayName: string | null;
+    avatarUrl: string | null;
+    followers: number | null;
+    status?: string;
+  };
+
+  // Local/CI without Turso: seed a tiny deck so swipe UI stays testable
+  const demoDeck: SlimKol[] | null =
+    process.env.NEXT_PUBLIC_SKIP_PRIVY === "1" && deckRaw.length === 0
+      ? [
+          {
+            id: 1,
+            handle: "tokenshit_",
+            displayName: "TOKEN$HIT",
+            avatarUrl: null,
+            followers: 12_400,
+            status: "live",
+          },
+          {
+            id: 2,
+            handle: "metasal",
+            displayName: "Metasal",
+            avatarUrl: null,
+            followers: 48_200,
+            status: "live",
+          },
+          {
+            id: 3,
+            handle: "solana",
+            displayName: "Solana",
+            avatarUrl: null,
+            followers: 2_100_000,
+            status: "live",
+          },
+        ]
+      : null;
+
+  if (demoDeck) {
+    loadError = null;
+    totalApproved = Math.max(totalApproved, demoDeck.length);
+    source = "roster";
+  }
+
+  const deckKols: SlimKol[] = (demoDeck || deckRaw).map((k) => ({
     id: k.id,
     handle: k.handle,
     displayName: k.displayName,
@@ -50,6 +106,17 @@ export default async function KolsPage() {
     followers: k.followers,
     status: k.status,
   }));
+
+  const rosterPreview: SlimKol[] = demoDeck
+    ? demoDeck.slice(0, 12)
+    : approvedRaw.slice(0, 12).map((k) => ({
+        id: k.id,
+        handle: k.handle,
+        displayName: k.displayName,
+        avatarUrl: k.avatarUrl,
+        followers: k.followers,
+        status: k.status,
+      }));
 
   return (
     <main className="mx-auto w-full max-w-2xl px-4 pb-[calc(1.25rem+var(--dock-h,3.5rem)+var(--footer-ticker-h,0px))] pt-3 sm:pt-10">
@@ -80,7 +147,7 @@ export default async function KolsPage() {
 
       <KolsClient
         initialKols={deckKols}
-        totalApproved={approvedRaw.length}
+        totalApproved={totalApproved || rosterPreview.length}
         deckLabel={
           source === "pending" ? "Pending nominations" : "Live roster"
         }
@@ -92,12 +159,12 @@ export default async function KolsPage() {
             Live roster
           </div>
           <span className="font-mono text-[10px] text-zinc-600">
-            {approvedRaw.length} live
+            {totalApproved || rosterPreview.length} live
           </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
-          {approvedRaw.slice(0, 12).map((k) => (
+          {rosterPreview.map((k) => (
             <Link
               key={`${k.handle}-${k.id}`}
               href={`/kols/${encodeURIComponent(k.handle)}`}
@@ -125,7 +192,7 @@ export default async function KolsPage() {
             </Link>
           ))}
         </div>
-        {approvedRaw.length > 12 && (
+        {(totalApproved || rosterPreview.length) > rosterPreview.length && (
           <p className="text-center text-[10px] text-zinc-500 mt-3">
             + more in the swipe deck above
           </p>

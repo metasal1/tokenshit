@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import Link from "next/link";
 import { usePrivy } from "@privy-io/react-auth";
 import { useWallets } from "@privy-io/react-auth/solana";
 import { pickSolanaAddress } from "@/lib/privy-identity";
@@ -43,10 +44,12 @@ export default function KolRecommendCard() {
       return;
     }
     setBusy("lookup");
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 7_000);
     try {
       const res = await fetch(
         `/api/kols/nominate?handle=${encodeURIComponent(h)}`,
-        { cache: "no-store" }
+        { cache: "no-store", signal: ctrl.signal }
       );
       const j = await res.json().catch(() => ({}));
       if (!res.ok || !j.ok) {
@@ -63,8 +66,13 @@ export default function KolRecommendCard() {
         );
       }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Lookup failed");
+      if (ctrl.signal.aborted || (e instanceof Error && e.name === "AbortError")) {
+        setErr("X lookup timed out. Check the handle and try again.");
+      } else {
+        setErr(e instanceof Error ? e.message : "Lookup failed");
+      }
     } finally {
+      window.clearTimeout(timer);
       setBusy(null);
     }
   }, [raw]);
@@ -144,12 +152,12 @@ export default function KolRecommendCard() {
             .
           </p>
         </div>
-        <a
+        <Link
           href="/kols"
           className="shrink-0 text-[10px] font-orbitron uppercase tracking-wide text-zinc-500 hover:text-neon"
         >
           Roster →
-        </a>
+        </Link>
       </div>
 
       <div className="flex flex-col sm:flex-row gap-2">
