@@ -105,13 +105,18 @@ function ReferralTracker() {
 }
 
 function ReferralButton({ twitterUsername }: { twitterUsername?: string }) {
+  const hasHandle = Boolean(twitterUsername);
   return (
     <div className="mt-4 pt-4 border-t border-zinc-800">
       <ShareRefButton
         handle={twitterUsername || null}
         path="/"
         variant="full"
-        className="!border-0 !bg-transparent !p-0 !rounded-none"
+        // Card-reset only when the full logged-in panel is shown — do not
+        // strip padding/border from the logged-out login CTA.
+        className={
+          hasHandle ? "!border-0 !bg-transparent !p-0 !rounded-none" : undefined
+        }
       />
     </div>
   );

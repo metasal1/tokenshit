@@ -305,7 +305,12 @@ export default function WalletSheet({
             handle={twitterUsername || null}
             path="/"
             variant="full"
-            className="!border-0 !bg-transparent !p-0 !rounded-none"
+            // Card-reset only for the logged-in panel; keep login CTA padded.
+            className={
+              twitterUsername
+                ? "!border-0 !bg-transparent !p-0 !rounded-none"
+                : undefined
+            }
           />
         </div>
 

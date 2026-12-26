@@ -103,8 +103,8 @@ export default function Home() {
 
         <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3 md:gap-4 md:items-center">
           <GlobalTreasuryBanner compact />
-          <div className="md:justify-self-end w-full md:w-auto">
-            <ShareRefButton path="/" />
+          <div className="md:justify-self-end w-full md:w-auto min-w-0">
+            <ShareRefButton path="/" variant="full" />
           </div>
         </div>
       </div>

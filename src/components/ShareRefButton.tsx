@@ -117,17 +117,25 @@ export default function ShareRefButton({
 
   if (!handle) {
     if (!showLogin) return null;
+    const loginLabel = authenticated
+      ? "Link X to get ref link"
+      : "Login to share ref";
+    const loginBase =
+      "inline-flex items-center justify-center whitespace-nowrap border font-semibold touch-manipulation transition-colors active:scale-[0.98] hover:border-neon hover:text-white";
+    const loginVariantClass =
+      variant === "compact"
+        ? "min-h-9 gap-1.5 rounded-md border-zinc-700 px-2.5 py-1.5 text-xs font-medium text-zinc-300"
+        : variant === "inline"
+          ? "min-h-9 rounded-md border-zinc-600 px-3 py-2 text-xs text-zinc-200"
+          : // full — generous padding; keep w-full for CTA rows
+            "w-full min-h-11 rounded-lg border-zinc-600 px-4 py-2.5 text-sm text-zinc-200";
     return (
       <button
         type="button"
         onClick={() => login()}
-        className={
-          variant === "compact"
-            ? `text-xs px-2.5 py-1.5 min-h-9 rounded-md border border-zinc-700 text-zinc-300 hover:border-neon hover:text-white transition-colors ${className}`
-            : `w-full min-h-11 rounded-lg border border-zinc-600 text-sm font-semibold text-zinc-200 hover:border-neon transition-colors ${className}`
-        }
+        className={`${loginBase} ${loginVariantClass} ${className}`}
       >
-        {authenticated ? "Link X to get ref link" : "Login to share ref"}
+        {loginLabel}
       </button>
     );
   }
@@ -138,7 +146,7 @@ export default function ShareRefButton({
         type="button"
         onClick={shareNative}
         title={link || "Share ref"}
-        className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1.5 min-h-9 rounded-md border border-zinc-700 text-zinc-300 hover:border-neon hover:text-white transition-colors font-medium ${className}`}
+        className={`inline-flex items-center gap-1.5 whitespace-nowrap text-xs px-2.5 py-1.5 min-h-9 rounded-md border border-zinc-700 text-zinc-300 hover:border-neon hover:text-white transition-colors font-medium ${className}`}
       >
         <span aria-hidden>↗</span>
         <span>{copied ? "Copied" : "Share ref"}</span>
@@ -152,14 +160,14 @@ export default function ShareRefButton({
         <button
           type="button"
           onClick={copy}
-          className="min-h-9 px-3 rounded-md border border-zinc-600 text-xs font-semibold text-zinc-200 hover:border-neon"
+          className="inline-flex items-center justify-center whitespace-nowrap min-h-9 px-3 py-2 rounded-md border border-zinc-600 text-xs font-semibold text-zinc-200 hover:border-neon"
         >
           {copied ? "✓ Copied" : "Copy ref"}
         </button>
         <button
           type="button"
           onClick={tweet}
-          className="min-h-9 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-h-9 px-3 py-2 rounded-md bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white"
         >
           <XLogo size={12} /> Post ref
         </button>
@@ -201,21 +209,21 @@ export default function ShareRefButton({
         <button
           type="button"
           onClick={copy}
-          className="min-h-11 touch-manipulation rounded-lg border border-zinc-600 hover:border-neon text-sm font-semibold text-white active:scale-[0.98]"
+          className="inline-flex items-center justify-center whitespace-nowrap min-h-11 px-4 py-2.5 touch-manipulation rounded-lg border border-zinc-600 hover:border-neon text-sm font-semibold text-white active:scale-[0.98]"
         >
           {copied ? "✓ Copied" : "Copy link"}
         </button>
         <button
           type="button"
           onClick={shareNative}
-          className="min-h-11 touch-manipulation rounded-lg bg-neon text-black hover:brightness-110 text-sm font-semibold active:scale-[0.98]"
+          className="inline-flex items-center justify-center whitespace-nowrap min-h-11 px-4 py-2.5 touch-manipulation rounded-lg bg-neon text-black hover:brightness-110 text-sm font-semibold active:scale-[0.98]"
         >
           Share
         </button>
         <button
           type="button"
           onClick={tweet}
-          className="min-h-11 touch-manipulation rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold active:scale-[0.98] inline-flex items-center justify-center gap-1.5"
+          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap min-h-11 px-4 py-2.5 touch-manipulation rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold active:scale-[0.98]"
         >
           <XLogo size={14} /> Post
         </button>
