@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   ensureSw,
   getNotificationPermission,
@@ -42,10 +43,28 @@ export default function PwaProvider({
 }: {
   children?: React.ReactNode;
 }) {
+  const pathname = usePathname() || "/";
   const [banner, setBanner] = useState<BannerKind>(null);
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(
     null
   );
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const onMenu = (e: Event) => {
+      const open = Boolean((e as CustomEvent).detail?.open);
+      setMenuOpen(open);
+    };
+    window.addEventListener("tokenshit:mobile-menu", onMenu);
+    return () => window.removeEventListener("tokenshit:mobile-menu", onMenu);
+  }, []);
+
+  const hideOnRoute =
+    pathname === "/play" ||
+    pathname.startsWith("/play/") ||
+    pathname === "/kols" ||
+    pathname.startsWith("/kols/");
+  const showBanner = Boolean(banner) && !hideOnRoute && !menuOpen;
 
   useEffect(() => {
     void ensureSw();
@@ -167,12 +186,12 @@ export default function PwaProvider({
     <>
       <PwaBootSplash />
       {children}
-      {banner && (
+      {showBanner && (
         <div
           className="fixed left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-[90] rounded-xl border border-neon/40 bg-zinc-950/95 backdrop-blur-xl p-4 shadow-2xl space-y-3"
           style={{
             bottom:
-              "calc(4.5rem + env(safe-area-inset-bottom, 0px) + var(--footer-ticker-h, 0px))",
+              "calc(var(--dock-h, 3.5rem) + 0.5rem + env(safe-area-inset-bottom, 0px) + var(--footer-ticker-h, 0px))",
           }}
           role="dialog"
           aria-label={title}

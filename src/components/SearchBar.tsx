@@ -121,8 +121,10 @@ export default function SearchBar({ big = false }: { big?: boolean }) {
             value={query}
             onChange={(e) => search(e.target.value)}
             onFocus={() => results.length > 0 && setOpen(true)}
-            placeholder="Search name, symbol, or paste a mint…"
-            className={`w-full rounded-xl border border-border bg-card text-foreground placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-neon/50 focus:border-neon transition-all ${
+            placeholder={
+              big ? "Search tokens…" : "Search name, symbol, or paste a mint…"
+            }
+            className={`w-full rounded-xl border border-border bg-card text-foreground placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-neon/50 focus:border-neon transition-all pr-12 ${
               big ? "px-5 py-3.5 sm:px-6 sm:py-4 text-base sm:text-lg" : "px-4 py-2.5 text-sm"
             }`}
           />

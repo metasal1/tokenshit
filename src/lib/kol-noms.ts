@@ -486,14 +486,33 @@ export async function cleanupStalePendingDuplicates(): Promise<number> {
  * Pending noms for the swipe deck: exclude handles already on the roster,
  * dedupe by handle. Falls back to approved roster when the queue is empty.
  */
+let lastPendingCleanupAt = 0;
+const PENDING_CLEANUP_TTL_MS = 5 * 60_000;
+
 export async function listSwipeDeckKols(limit = 500): Promise<{
   kols: KolNomRow[];
   source: "pending" | "roster";
 }> {
   await ensureKolNomSchema();
-  // Heal duplicate pending leftovers (cented7 / airdropfinds style) before deck build
-  await cleanupStalePendingDuplicates().catch(() => 0);
   const lim = Math.min(Math.max(limit, 1), 500);
+
+  // Cheap pending probe — skip cleanup + pending query when queue is empty
+  const pendingCount = await tursoExecute(
+    `SELECT COUNT(*) FROM kol_nominations WHERE status = 'pending' LIMIT 1`,
+    []
+  );
+  const nPending = Number(pendingCount.rows[0]?.[0] || 0);
+  if (nPending <= 0) {
+    const roster = await listApprovedKols(lim);
+    return { kols: roster, source: "roster" };
+  }
+
+  // Throttle stale-duplicate cleanup on the read path
+  if (Date.now() - lastPendingCleanupAt > PENDING_CLEANUP_TTL_MS) {
+    lastPendingCleanupAt = Date.now();
+    await cleanupStalePendingDuplicates().catch(() => 0);
+  }
+
   const pending = await tursoExecute(
     `SELECT ${SELECT_COLS}
      FROM kol_nominations n

@@ -183,30 +183,34 @@ export function SongPlayerControl({
 }) {
   const { playing, muted, togglePlay, toggleMute } = useSongPlayer();
 
-  // Mobile top bar: play-only pill (mute lives in the hamburger menu) so
-  // Seeker / 390px widths keep the menu button on-screen.
+  // Mobile top bar: single TOKENSHIT FM radio pill (SFX mute lives in hamburger).
   if (compact) {
     return (
       <button
         type="button"
         onClick={togglePlay}
-        aria-label={playing ? "Pause TokenShit song" : "Play TokenShit song"}
-        title={playing ? "Pause song" : "Play TokenShit song"}
-        className={`inline-flex h-8 items-center gap-1 rounded-full border border-zinc-700/80 bg-zinc-950/90 pl-1.5 pr-1.5 shadow-[0_0_0_1px_rgba(57,255,20,0.08)] backdrop-blur-md active:scale-95 transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neon ${
+        aria-label={playing ? "Pause TokenShit FM" : "Play TokenShit FM"}
+        title={playing ? "Pause TOKENSHIT FM" : "Play TOKENSHIT FM"}
+        className={`inline-flex h-8 max-w-[7.5rem] items-center gap-1 rounded-full border border-zinc-700/80 bg-zinc-950/90 pl-1.5 pr-2 shadow-[0_0_0_1px_rgba(57,255,20,0.08)] backdrop-blur-md active:scale-95 transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neon ${
           playing ? "border-neon/40 text-neon shadow-[0_0_12px_rgba(57,255,20,0.18)]" : "text-neon"
         }`}
       >
         <EqBars active={playing && !muted} />
         {playing ? (
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden className="shrink-0">
             <rect x="5" y="4" width="5" height="16" rx="1" />
             <rect x="14" y="4" width="5" height="16" rx="1" />
           </svg>
         ) : (
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden className="shrink-0">
             <path d="M7 4.5v15l13-7.5L7 4.5z" />
           </svg>
         )}
+        {playing ? (
+          <span className="truncate font-orbitron text-[8px] uppercase tracking-[0.12em] text-amber-300/90">
+            FM
+          </span>
+        ) : null}
       </button>
     );
   }

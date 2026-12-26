@@ -110,6 +110,11 @@ async function boardMajorsPyth(): Promise<MajorSnap[]> {
   return out;
 }
 
+/** Short anonymous GET cache — coalesces concurrent polls without wallet data. */
+const PUBLIC_DAY_TTL_MS = 2_500;
+let publicDayCache: { at: number; hour: string; body: string } | null = null;
+let publicDayInflight: Promise<Response> | null = null;
+
 /**
  * GET /api/day — current hour round + live leaders + bags
  * Optional ?wallet= for myTickets
@@ -121,6 +126,62 @@ export async function GET(request: NextRequest) {
     const hour = utcHourString();
     const walletQ =
       request.nextUrl.searchParams.get("wallet")?.trim() || "";
+
+    // Anonymous GETs: serve/coalesce a 2.5s cache (settlement still via cron + /prev)
+    if (!walletQ) {
+      if (
+        publicDayCache &&
+        publicDayCache.hour === hour &&
+        Date.now() - publicDayCache.at < PUBLIC_DAY_TTL_MS
+      ) {
+        return new Response(publicDayCache.body, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "public, max-age=2, stale-while-revalidate=5",
+            "X-Day-Cache": "hit",
+          },
+        });
+      }
+      if (publicDayInflight) {
+        return publicDayInflight;
+      }
+      publicDayInflight = (async () => {
+        const res = await buildDayGet(request, t0, hour, "");
+        const body = await res.text();
+        if (res.ok) {
+          publicDayCache = { at: Date.now(), hour, body };
+        }
+        return new Response(body, {
+          status: res.status,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "public, max-age=2, stale-while-revalidate=5",
+            "X-Day-Cache": "miss",
+          },
+        });
+      })().finally(() => {
+        publicDayInflight = null;
+      });
+      return publicDayInflight;
+    }
+
+    return buildDayGet(request, t0, hour, walletQ);
+  } catch (e) {
+    return Response.json(
+      { error: e instanceof Error ? e.message : String(e) },
+      { status: 500 }
+    );
+  }
+}
+
+async function buildDayGet(
+  request: NextRequest,
+  t0: number,
+  hour: string,
+  walletQ: string
+) {
+  try {
 
     const emptySeed = {
       amount: 0,

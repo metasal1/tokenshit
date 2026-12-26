@@ -27,7 +27,7 @@ export function PlayMatchShell({
     <div
       className={`mx-auto w-full max-w-xl px-3 pt-2 sm:pt-3 flex flex-col min-h-0 ${
         fill
-          ? "h-[calc(100dvh-env(safe-area-inset-top)-3.5rem-4.25rem-env(safe-area-inset-bottom,0px)-var(--footer-ticker-h,0px))] md:h-[calc(100dvh-env(safe-area-inset-top)-3.5rem-var(--footer-ticker-h,0px))]"
+          ? "h-[calc(100dvh-var(--header-h,5.75rem)-var(--dock-h,3.5rem)-var(--footer-ticker-h,0px))] md:h-[calc(100dvh-var(--header-h,5.75rem)-var(--footer-ticker-h,0px))]"
           : "pb-[max(1.25rem,env(safe-area-inset-bottom))]"
       }`}
     >

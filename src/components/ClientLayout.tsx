@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { PrivyProvider, usePrivy } from '@privy-io/react-auth';
 import { useWallets } from '@privy-io/react-auth/solana';
 import Link from 'next/link';
@@ -36,6 +36,7 @@ import { pickSolanaAddress } from '@/lib/privy-identity';
 import WalletSheet from '@/components/WalletSheet';
 import {
   MOBILE_DOCK,
+  MOBILE_MENU_SECTIONS,
   SITE_NAV,
   navIsActive,
   type NavItem,
@@ -219,18 +220,75 @@ function Layout({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const headerBarRef = useRef<HTMLDivElement | null>(null);
+  const chromeRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => setMounted(true), []);
   useEffect(() => {
     setMenuOpen(false);
     setMoreOpen(false);
   }, [pathname]);
 
+  // Publish menu-open so floating toasts never cover hamburger items
+  useEffect(() => {
+    const root = document.documentElement;
+    if (menuOpen) root.setAttribute("data-mobile-menu", "open");
+    else root.removeAttribute("data-mobile-menu");
+    try {
+      window.dispatchEvent(
+        new CustomEvent("tokenshit:mobile-menu", { detail: { open: menuOpen } })
+      );
+    } catch {
+      /* */
+    }
+    return () => root.removeAttribute("data-mobile-menu");
+  }, [menuOpen]);
+
+  // Measure sticky bar (ticker + nav row) + beta strip → --header-h
+  // Exclude hamburger panel so open menu doesn't inflate viewport math.
+  useEffect(() => {
+    const publish = () => {
+      const barH = headerBarRef.current?.getBoundingClientRect().height ?? 0;
+      const banners = chromeRef.current;
+      let extra = 0;
+      if (banners) {
+        for (const child of Array.from(banners.children)) {
+          const el = child as HTMLElement;
+          if (getComputedStyle(el).display === "none") continue;
+          extra += el.getBoundingClientRect().height;
+        }
+      }
+      const h = Math.ceil(barH + extra);
+      document.documentElement.style.setProperty(
+        "--header-h",
+        `${Math.max(48, h)}px`
+      );
+    };
+    publish();
+    const ro = new ResizeObserver(() => publish());
+    if (headerBarRef.current) ro.observe(headerBarRef.current);
+    if (chromeRef.current) ro.observe(chromeRef.current);
+    window.addEventListener("resize", publish);
+    window.addEventListener("tokenshit:chrome-resize", publish);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", publish);
+      window.removeEventListener("tokenshit:chrome-resize", publish);
+    };
+  }, [pathname]);
+
   const primary = SITE_NAV.filter((n) => n.primary);
   const more = SITE_NAV.filter((n) => !n.primary);
+  const navByHref = useMemo(() => {
+    const m = new Map<string, NavItem>();
+    for (const n of SITE_NAV) m.set(n.href, n);
+    return m;
+  }, []);
 
   const nav = (
     <CanvasHeaderFx>
     <nav className="sticky top-0 z-[70] border-b border-border bg-background/95 backdrop-blur-xl pt-[env(safe-area-inset-top,0px)]">
+      <div ref={headerBarRef}>
       <HeaderTicker />
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 sm:px-4 py-2.5 sm:py-3">
         <Link href="/" className="flex items-center group shrink-0" aria-label="TOKEN$HIT home">
@@ -359,49 +417,65 @@ function Layout({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       </div>
+      </div>
 
-      {/* Mobile / tablet full menu */}
+      {/* Mobile / tablet full menu — grouped Play / Social / Info */}
       {menuOpen && (
-        <div className="md:hidden border-t border-border bg-background/98 backdrop-blur-xl px-3 py-3 space-y-1">
+        <div className="md:hidden border-t border-border bg-background/98 backdrop-blur-xl px-3 py-3 max-h-[min(70dvh,calc(100dvh-var(--header-h,5.75rem)))] overflow-y-auto overscroll-contain">
           <div className="flex items-center justify-between gap-2 px-2 pb-2">
             <p className="text-[9px] font-orbitron uppercase tracking-[0.18em] text-zinc-600">
               Menu
             </p>
-            <SongPlayerControl />
+            <div className="flex items-center gap-2">
+              <span className="rounded-md border border-neon/30 bg-neon/10 px-1.5 py-0.5 font-orbitron text-[8px] uppercase tracking-wider text-neon">
+                Beta
+              </span>
+              <SfxMuteToggle />
+            </div>
           </div>
-          {SITE_NAV.map((item) => {
-            const active = navIsActive(pathname, item);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMenuOpen(false)}
-                className={`flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-orbitron tracking-wide uppercase transition-colors ${
-                  active
-                    ? item.accent === "neon"
-                      ? "bg-neon/15 text-neon"
-                      : item.accent === "amber"
-                        ? "bg-amber-500/15 text-amber-300"
-                        : "bg-white/10 text-white"
-                    : "text-zinc-400 hover:bg-zinc-900 hover:text-white"
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <span>{item.label}</span>
-                  {item.badge ? (
-                    <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-orbitron text-[9px] uppercase tracking-wider text-amber-300">
-                      {item.badge}
-                    </span>
-                  ) : null}
-                </span>
-                {active && <span className="text-[10px] opacity-70">●</span>}
-              </Link>
-            );
-          })}
+          {MOBILE_MENU_SECTIONS.map((section) => (
+            <div key={section.title} className="mb-2">
+              <p className="px-2 pb-1 pt-1 text-[9px] font-orbitron uppercase tracking-[0.2em] text-zinc-600">
+                {section.title}
+              </p>
+              <div className="space-y-0.5">
+                {section.hrefs.map((href) => {
+                  const item = navByHref.get(href);
+                  if (!item) return null;
+                  const active = navIsActive(pathname, item);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMenuOpen(false)}
+                      className={`flex min-h-11 items-center justify-between rounded-lg px-3 py-2 text-sm font-orbitron tracking-wide uppercase transition-colors ${
+                        active
+                          ? item.accent === "neon"
+                            ? "bg-neon/15 text-neon"
+                            : item.accent === "amber"
+                              ? "bg-amber-500/15 text-amber-300"
+                              : "bg-white/10 text-white"
+                          : "text-zinc-400 hover:bg-zinc-900 hover:text-white"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <span>{item.label}</span>
+                        {item.badge ? (
+                          <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-orbitron text-[9px] uppercase tracking-wider text-amber-300">
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </span>
+                      {active && <span className="text-[10px] opacity-70">●</span>}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
           <div className="flex items-center gap-3 px-2 pt-2 border-t border-border mt-2">
             <XFollowersBadge compact />
             <ShareRefButton variant="compact" path="/" />
-            <SfxMuteToggle />
           </div>
         </div>
       )}
@@ -413,31 +487,33 @@ function Layout({ children }: { children: React.ReactNode }) {
     <SongPlayerProvider>
     <CanvasShell>
       {nav}
-      <InAppBrowserBanner />
-      <BetaScrollBanner />
+      <div ref={chromeRef}>
+        <InAppBrowserBanner />
+        <BetaScrollBanner />
+      </div>
       <SolanaFundingBootstrap />
       <SettlementWitness />
       <ReferralTracker />
       <ClaimGlitchToast />
       <SignupGlitchToast />
       <EmailSignupModal />
-      <main className="flex-1 pb-[calc(4.25rem+env(safe-area-inset-bottom,0px)+var(--footer-ticker-h,0px))] md:pb-[var(--footer-ticker-h,0px)]">
+      <main className="flex-1 pb-[calc(var(--dock-h,3.5rem)+env(safe-area-inset-bottom,0px)+var(--footer-ticker-h,0px))] md:pb-[var(--footer-ticker-h,0px)]">
         <PageTransition>{children}</PageTransition>
       </main>
 
-      {/* Mobile bottom dock — product order */}
+      {/* Mobile bottom dock — GTA weapon-wheel strip, 56px tap targets */}
       <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-50 border-t border-border bg-background/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom,0px)]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-50 min-h-14 border-t border-border bg-background/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom,0px)]"
         aria-label="Primary"
       >
-        <div className="grid grid-cols-4 gap-0 max-w-lg mx-auto">
+        <div className="grid grid-cols-4 gap-0 max-w-lg mx-auto min-h-14">
           {MOBILE_DOCK.map((item) => {
             const active = navIsActive(pathname, item);
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[10px] font-orbitron uppercase tracking-wider transition-colors ${
+                className={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[10px] font-orbitron uppercase tracking-wider transition-colors ${
                   active
                     ? item.accent === "neon"
                       ? "text-neon"
@@ -448,7 +524,7 @@ function Layout({ children }: { children: React.ReactNode }) {
                 }`}
               >
                 <span
-                  className={`h-0.5 w-6 rounded-full mb-0.5 ${
+                  className={`h-0.5 w-6 rounded-full ${
                     active
                       ? item.accent === "neon"
                         ? "bg-neon"
@@ -459,14 +535,7 @@ function Layout({ children }: { children: React.ReactNode }) {
                   }`}
                   aria-hidden
                 />
-                <span className="relative">
-                  {item.label}
-                  {item.badge ? (
-                    <span className="absolute -top-2 -right-3 rounded-full bg-neon px-1 text-[7px] font-bold text-black leading-none py-0.5">
-                      {item.badge}
-                    </span>
-                  ) : null}
-                </span>
+                <span>{item.label}</span>
               </Link>
             );
           })}
@@ -594,7 +663,7 @@ function Layout({ children }: { children: React.ReactNode }) {
         </p>
       </footer>
       {/* Compact footer strip on mobile */}
-      <footer className="md:hidden border-t border-border py-3 text-center text-[10px] text-zinc-600 font-orbitron tracking-wide mb-[calc(4.25rem+env(safe-area-inset-bottom,0px)+var(--footer-ticker-h,0px))]">
+      <footer className="md:hidden border-t border-border py-3 text-center text-[10px] text-zinc-600 font-orbitron tracking-wide mb-[calc(var(--dock-h,3.5rem)+env(safe-area-inset-bottom,0px)+var(--footer-ticker-h,0px))]">
         <p className="font-sans normal-case">
           TokenShit ·{" "}
           <Link href="/chat" className="hover:text-zinc-400">
@@ -635,10 +704,12 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
   );
 
   return (
-    <PrivyProvider appId={appId} config={privyConfig}>
+    <PrivyProvider appId={appId || "dev-skip"} config={privyConfig}>
       <PwaProvider>
         <Layout>{children}</Layout>
-        <PwaLoginSheetHost />
+        {process.env.NEXT_PUBLIC_SKIP_PRIVY === "1" ? null : (
+          <PwaLoginSheetHost />
+        )}
       </PwaProvider>
     </PrivyProvider>
   );

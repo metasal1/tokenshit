@@ -291,12 +291,27 @@ export default function HourCelebrate({
     });
   }, [payload]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+
+  const actionsReady = phase === "done" || showShitW;
+
   return (
     <div
-      className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center p-3 sm:p-6"
+      className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-6"
       role="dialog"
       aria-modal
-      aria-label="Hour results"
+      aria-label="Hour results — mission passed"
     >
       <button
         type="button"
@@ -307,36 +322,52 @@ export default function HourCelebrate({
       {rain && <EmojiRain pack={rain} />}
 
       <div
-        className="relative z-10 w-full max-w-md rounded-2xl border border-neon/40 bg-[#0a0a0f]/95 shadow-[0_0_60px_rgba(57,255,20,0.15)] p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+        className="relative z-10 flex w-full max-w-md flex-col overflow-hidden rounded-2xl border-2 border-neon/50 bg-[#0a0a0f] shadow-[0_0_60px_rgba(57,255,20,0.18)] max-h-[calc(100dvh-1.5rem-env(safe-area-inset-bottom,0px))]"
         style={{ animation: "hourpop 0.4s ease-out both" }}
       >
-        <div className="text-center space-y-1">
+        {/* Pinned header — GTA mission passed */}
+        <div className="relative shrink-0 border-b border-neon/20 px-4 pb-3 pt-4 text-center sm:px-5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/5 hover:text-white"
+            aria-label="Close"
+          >
+            <span className="text-2xl leading-none" aria-hidden>
+              ×
+            </span>
+          </button>
           <div
             className="inline-flex items-center justify-center gap-2"
             style={{ animation: "hourglow 1.6s ease-in-out infinite" }}
           >
-            <EmojiIcon size={28}>🎯</EmojiIcon>
-            <EmojiIcon size={28}>💀</EmojiIcon>
+            <EmojiIcon size={26}>🎯</EmojiIcon>
+            <EmojiIcon size={26}>💀</EmojiIcon>
           </div>
-          <h2 className="text-xl font-bold text-white">Public finalize</h2>
-          <p className="text-xs text-zinc-500 font-mono">
-            {payload.hourLabel || payload.utcHour}
+          <h2 className="mt-1 font-orbitron text-lg font-black uppercase tracking-[0.12em] text-neon sm:text-xl">
+            Mission passed
+          </h2>
+          <p className="text-[10px] font-orbitron uppercase tracking-[0.18em] text-zinc-500">
+            Public finalize
           </p>
-          <p className="text-[11px] text-zinc-500">
-            Bags → VRF winner → on-chain prize · everyone watches
+          <p className="mt-0.5 font-mono text-xs text-zinc-500">
+            {payload.hourLabel || payload.utcHour}
           </p>
         </div>
 
-        {phase === "curtain" && (
-          <div className="flex flex-col items-center gap-3 py-8">
-            <EmojiIcon size={40} className="animate-spin" label="Revealing">
-              💫
-            </EmojiIcon>
-            <p className="text-sm text-zinc-400">Finalizing · distributing prizes…</p>
-          </div>
-        )}
+        {/* Scrollable body */}
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5">
+          {phase === "curtain" && (
+            <div className="flex flex-col items-center gap-3 py-6">
+              <EmojiIcon size={36} className="animate-spin" label="Revealing">
+                💫
+              </EmojiIcon>
+              <p className="text-sm text-zinc-400">
+                Finalizing · distributing prizes…
+              </p>
+            </div>
+          )}
 
-        <div className="space-y-3">
           {showHit && (
             <WinnerBlock kind="hit" data={payload.hit} showWallet={showHitW} />
           )}
@@ -345,40 +376,53 @@ export default function HourCelebrate({
           )}
         </div>
 
-        {(phase === "done" || showShitW) && (
-          <div className="flex flex-col gap-2 pt-1">
-            <a
-              href={`https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full min-h-11 rounded-xl bg-neon text-black font-bold text-sm inline-flex items-center justify-center gap-2 hover:brightness-110"
-            >
-              <XLogo size={15} className="text-black" />
-              Brag on X
-            </a>
-            <Link
-              href="/play"
-              className="w-full min-h-11 rounded-xl border border-neon/50 bg-neon/10 text-neon font-bold text-sm inline-flex items-center justify-center hover:bg-neon/20"
-              onClick={onClose}
-            >
-              Play next hour →
-            </Link>
-            <Link
-              href={`/play/${encodeURIComponent(payload.utcHour)}`}
-              className="w-full min-h-10 rounded-xl border border-border text-zinc-300 text-sm inline-flex items-center justify-center hover:bg-zinc-900"
-              onClick={onClose}
-            >
-              Full receipt
-            </Link>
+        {/* Pinned footer actions — always reachable */}
+        <div className="shrink-0 space-y-2 border-t border-border/80 bg-[#0a0a0f] px-4 py-3 sm:px-5">
+          {actionsReady ? (
+            <>
+              <a
+                href={`https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-neon text-sm font-bold text-black hover:brightness-110"
+              >
+                <XLogo size={15} className="text-black" />
+                Brag on X
+              </a>
+              <div className="grid grid-cols-2 gap-2">
+                <Link
+                  href="/play"
+                  className="flex min-h-11 items-center justify-center rounded-xl border border-neon/50 bg-neon/10 text-sm font-bold text-neon hover:bg-neon/20"
+                  onClick={onClose}
+                >
+                  Play next →
+                </Link>
+                <Link
+                  href={`/play/${encodeURIComponent(payload.utcHour)}`}
+                  className="flex min-h-11 items-center justify-center rounded-xl border border-border text-sm text-zinc-300 hover:bg-zinc-900"
+                  onClick={onClose}
+                >
+                  Full receipt
+                </Link>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex min-h-11 w-full items-center justify-center text-sm text-zinc-500 hover:text-white"
+              >
+                Close
+              </button>
+            </>
+          ) : (
             <button
               type="button"
               onClick={onClose}
-              className="w-full min-h-10 text-sm text-zinc-500 hover:text-white"
+              className="flex min-h-11 w-full items-center justify-center text-sm text-zinc-500 hover:text-white"
             >
-              Close
+              Skip
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );
@@ -530,17 +574,18 @@ export function useHourCelebrate(opts: {
       new Date(closeAt - 60_000).toISOString().slice(0, 13);
 
     const startWait = Math.max(0, ms + 1500); // slight delay past :00 for cron
+    let poll: number | null = null;
     const t = window.setTimeout(() => {
       setWaiting(true);
       let tries = 0;
-      const poll = window.setInterval(async () => {
+      poll = window.setInterval(async () => {
         tries += 1;
         try {
           const p = await tryFetch(closingHour);
           if (p) {
             setPayload(p);
             setWaiting(false);
-            clearInterval(poll);
+            if (poll != null) clearInterval(poll);
             return;
           }
           // also try "prev" alias
@@ -551,7 +596,7 @@ export function useHourCelebrate(opts: {
             if (p2 && !wasHourCelebrated(p2.utcHour)) {
               setPayload(p2);
               setWaiting(false);
-              clearInterval(poll);
+              if (poll != null) clearInterval(poll);
               return;
             }
           }
@@ -560,7 +605,7 @@ export function useHourCelebrate(opts: {
         }
         if (tries >= 30) {
           setWaiting(false);
-          clearInterval(poll);
+          if (poll != null) clearInterval(poll);
           try {
             window.dispatchEvent(
               new CustomEvent("tokenshit:settle-timeout", {
@@ -574,7 +619,10 @@ export function useHourCelebrate(opts: {
       }, 4000);
     }, startWait);
 
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      if (poll != null) clearInterval(poll);
+    };
   }, [opts.nextCloseAt, opts.currentHour, opts.enabled, tryFetch]);
 
   const dismiss = useCallback(() => {

@@ -1,4 +1,7 @@
 import type { NextConfig } from "next";
+import path from "path";
+
+const skipPrivy = process.env.NEXT_PUBLIC_SKIP_PRIVY === "1";
 
 const securityHeaders = [
   {
@@ -34,6 +37,24 @@ const nextConfig: NextConfig = {
   eslint: {
     ignoreDuringBuilds: true,
   },
+  ...(skipPrivy
+    ? {
+        webpack: (config: { resolve: { alias: Record<string, string> } }) => {
+          config.resolve.alias = {
+            ...config.resolve.alias,
+            "@privy-io/react-auth/solana": path.resolve(
+              __dirname,
+              "src/mocks/privy-solana.tsx"
+            ),
+            "@privy-io/react-auth": path.resolve(
+              __dirname,
+              "src/mocks/privy-auth.tsx"
+            ),
+          };
+          return config;
+        },
+      }
+    : {}),
   async headers() {
     return [
       {

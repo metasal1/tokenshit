@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EmojiIcon } from "@/components/EmojiIcon";
+import KolAvatarImg from "@/components/KolAvatarImg";
 import { pageMeta } from "@/lib/seo";
-import { kolAvatarSrc } from "@/lib/kol-avatar";
 import { listApprovedKols, listSwipeDeckKols } from "@/lib/kol-noms";
 import KolsClient from "./KolsClient";
 
@@ -29,13 +29,15 @@ export default async function KolsPage() {
   let approvedRaw: Awaited<ReturnType<typeof listApprovedKols>> = [];
   let loadError: string | null = null;
   try {
-    const [deck, approved] = await Promise.all([
-      listSwipeDeckKols(500),
-      listApprovedKols(500),
-    ]);
+    const deck = await listSwipeDeckKols(500);
     deckRaw = deck.kols;
     source = deck.source;
-    approvedRaw = approved;
+    // Reuse roster when deck already is the approved list — avoid duplicate query
+    if (source === "roster") {
+      approvedRaw = deck.kols;
+    } else {
+      approvedRaw = await listApprovedKols(500);
+    }
   } catch (e) {
     loadError = e instanceof Error ? e.message : "Could not load KOL deck";
   }
@@ -50,19 +52,23 @@ export default async function KolsPage() {
   }));
 
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 pb-[max(5rem,calc(2rem+var(--footer-ticker-h,0px)))] pt-6 sm:pt-10">
-      <div className="mb-6 text-center">
+    <main className="mx-auto w-full max-w-2xl px-4 pb-[calc(1.25rem+var(--dock-h,3.5rem)+var(--footer-ticker-h,0px))] pt-3 sm:pt-10">
+      <div className="mb-3 text-center sm:mb-6">
         <p className="font-orbitron text-[10px] uppercase tracking-[0.28em] text-neon flex items-center justify-center gap-2">
           <EmojiIcon size={13}>🎯</EmojiIcon>
           HIT / SHIT COURT
           <EmojiIcon size={13}>💚</EmojiIcon>
         </p>
-        <h1 className="mt-2 font-monoton text-4xl sm:text-5xl tracking-wide leading-none">
+        <h1 className="mt-1.5 font-monoton text-3xl sm:text-5xl tracking-wide leading-none sm:mt-2">
           <span className="neon-text">KOL</span>
           <span className="neon-dollar">$</span>
         </h1>
-        <p className="mt-2 text-sm text-zinc-400 max-w-sm mx-auto leading-snug">
-          Swipe left = SHIT. Right = HIT &amp; recommend. Scout bounty on accepted 10k+ KOLs.
+        <p className="mt-1.5 text-xs text-zinc-400 max-w-sm mx-auto leading-snug sm:mt-2 sm:text-sm">
+          <span className="sm:hidden">Left = SHIT · Right = HIT</span>
+          <span className="hidden sm:inline">
+            Swipe left = SHIT. Right = HIT &amp; recommend. Scout bounty on
+            accepted 10k+ KOLs.
+          </span>
         </p>
       </div>
 
@@ -80,7 +86,7 @@ export default async function KolsPage() {
         }
       />
 
-      <section id="roster" className="mt-10">
+      <section id="roster" className="mt-8 sm:mt-10">
         <div className="mb-3 flex items-center justify-between px-0.5">
           <div className="font-orbitron text-[10px] uppercase tracking-[0.2em] text-zinc-400">
             Live roster
@@ -91,38 +97,33 @@ export default async function KolsPage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
-          {approvedRaw.slice(0, 12).map((k) => {
-            const avatar = kolAvatarSrc(k.avatarUrl, k.handle);
-            return (
-              <Link
-                key={`${k.handle}-${k.id}`}
-                href={`/kols/${encodeURIComponent(k.handle)}`}
-                className="flex items-center gap-3 rounded-2xl border border-border bg-card/80 p-3 transition hover:border-neon/35 active:scale-[0.99]"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={avatar}
-                  alt=""
-                  className="h-10 w-10 rounded-full border border-neon/25 object-cover bg-zinc-900"
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
-                />
-                <div className="min-w-0 flex-1 truncate">
-                  <div className="font-medium text-white truncate">
-                    {k.displayName || `@${k.handle}`}
-                  </div>
-                  <div className="text-[11px] text-zinc-500 font-mono">
-                    @{k.handle} · {fmtFollowers(k.followers)}
-                  </div>
+          {approvedRaw.slice(0, 12).map((k) => (
+            <Link
+              key={`${k.handle}-${k.id}`}
+              href={`/kols/${encodeURIComponent(k.handle)}`}
+              className="flex items-center gap-3 rounded-2xl border border-border bg-card/80 p-3 transition hover:border-neon/35 active:scale-[0.99]"
+            >
+              <KolAvatarImg
+                url={k.avatarUrl}
+                handle={k.handle}
+                size={40}
+                className="h-10 w-10 rounded-full border border-neon/25 object-cover bg-zinc-900"
+              />
+              <div className="min-w-0 flex-1 truncate">
+                <div className="font-medium text-white truncate">
+                  {k.displayName || `@${k.handle}`}
                 </div>
-                {k.status === "live" && (
-                  <span className="shrink-0 rounded-md border border-neon/40 bg-neon/10 px-1.5 py-0.5 font-orbitron text-[9px] uppercase tracking-wider text-neon">
-                    Live
-                  </span>
-                )}
-              </Link>
-            );
-          })}
+                <div className="text-[11px] text-zinc-500 font-mono">
+                  @{k.handle} · {fmtFollowers(k.followers)}
+                </div>
+              </div>
+              {k.status === "live" && (
+                <span className="shrink-0 rounded-md border border-neon/40 bg-neon/10 px-1.5 py-0.5 font-orbitron text-[9px] uppercase tracking-wider text-neon">
+                  Live
+                </span>
+              )}
+            </Link>
+          ))}
         </div>
         {approvedRaw.length > 12 && (
           <p className="text-center text-[10px] text-zinc-500 mt-3">

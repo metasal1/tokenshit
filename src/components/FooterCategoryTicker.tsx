@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { LedNum } from "@/components/LedNum";
 
 type Item = { assetId: string; symbol: string; pct: number | null };
@@ -121,6 +122,7 @@ function LaneTape({
 }
 
 export default function FooterCategoryTicker() {
+  const pathname = usePathname() || "/";
   const [lanes, setLanes] = useState<Lane[] | null>(null);
   const open = useSyncExternalStore(
     subscribeTickerOpen,
@@ -128,6 +130,14 @@ export default function FooterCategoryTicker() {
     () => false
   );
   const rootRef = useRef<HTMLDivElement | null>(null);
+
+  // On /play and /kols, collapsed = compact TICKERS pill only (no strip covering Lock / nameplate)
+  const compactRoutes =
+    pathname === "/play" ||
+    pathname.startsWith("/play/") ||
+    pathname === "/kols" ||
+    pathname.startsWith("/kols/");
+  const pillOnly = compactRoutes && !open;
 
   // Publish measured ticker height so play/kols/main padding never guess.
   useEffect(() => {
@@ -151,7 +161,7 @@ export default function FooterCategoryTicker() {
       window.removeEventListener("resize", publish);
       document.documentElement.style.removeProperty("--footer-ticker-h");
     };
-  }, [open, lanes]);
+  }, [open, lanes, pillOnly]);
 
   useEffect(() => {
     let alive = true;
@@ -180,21 +190,33 @@ export default function FooterCategoryTicker() {
   return (
     <div
       ref={rootRef}
-      className="fixed inset-x-0 z-40 pointer-events-auto bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] md:bottom-0"
+      className="fixed inset-x-0 z-40 pointer-events-auto bottom-[calc(var(--dock-h,3.5rem)+env(safe-area-inset-bottom,0px))] md:bottom-0"
       role="region"
       aria-label="Category tickers"
     >
-      <button
-        type="button"
-        onClick={toggle}
-        className="absolute -top-6 right-2 z-20 min-h-6 px-2 rounded-t-md border border-b-0 border-border/70 bg-zinc-950/95 text-[9px] font-orbitron uppercase tracking-wider text-zinc-400 hover:text-neon"
-        aria-expanded={open}
-      >
-        {open ? "Hide" : "Tickers"}
-      </button>
-
-      {open ? (
+      {pillOnly ? (
+        <div className="flex justify-end px-2 pb-0.5">
+          <button
+            type="button"
+            onClick={toggle}
+            className="min-h-8 px-2.5 rounded-t-md border border-b-0 border-border/70 bg-zinc-950/95 text-[9px] font-orbitron uppercase tracking-wider text-zinc-400 hover:text-neon"
+            aria-expanded={false}
+          >
+            Tickers
+          </button>
+        </div>
+      ) : open ? (
         <div className="border-t border-border/70 shadow-[0_-8px_24px_rgba(0,0,0,0.35)]">
+          <div className="flex justify-end bg-zinc-950/95 px-2">
+            <button
+              type="button"
+              onClick={toggle}
+              className="min-h-8 px-2 text-[9px] font-orbitron uppercase tracking-wider text-zinc-500 hover:text-neon"
+              aria-expanded
+            >
+              Hide
+            </button>
+          </div>
           {list.map((lane, i) => (
             <LaneTape
               key={lane.key}
