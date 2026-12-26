@@ -33,7 +33,6 @@ export default function KolsClient({
     if (minFollowers > 0) {
       res = res.filter((k) => (k.followers || 0) >= minFollowers);
     }
-    // Client-side handle dedupe as a last line of defense
     const seen = new Set<string>();
     return res.filter((k) => {
       const h = k.handle.toLowerCase();
@@ -60,22 +59,24 @@ export default function KolsClient({
 
   return (
     <>
-      <div className="mb-4 flex flex-col gap-2 sm:flex-row">
+      {/* Compact row: search + filter + recommend (single row on mobile) */}
+      <div className="mb-3 flex flex-nowrap items-stretch gap-1.5">
         <input
           type="search"
-          placeholder="Search handle or name…"
+          placeholder="Search…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="min-h-11 flex-1 rounded-xl border border-border bg-background px-3 py-2.5 text-sm placeholder:text-zinc-600"
+          className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-2.5 py-2 text-sm placeholder:text-zinc-600"
         />
 
         <select
           value={minFollowers}
           onChange={(e) => setMinFollowers(Number(e.target.value))}
-          className="min-h-11 rounded-xl border border-border bg-background px-3 py-2.5 text-sm"
+          className="min-h-11 w-[5.75rem] shrink-0 rounded-xl border border-border bg-background px-1.5 py-2 text-[11px] sm:w-auto sm:px-3 sm:text-sm"
+          aria-label="Follower size"
         >
-          <option value={0}>Any size</option>
-          <option value={10000}>10k+ followers</option>
+          <option value={0}>Any</option>
+          <option value={10000}>10k+</option>
           <option value={25000}>25k+</option>
           <option value={50000}>50k+</option>
           <option value={100000}>100k+</option>
@@ -84,13 +85,14 @@ export default function KolsClient({
         <button
           type="button"
           onClick={() => openRecommendModal()}
-          className="min-h-11 rounded-xl bg-neon px-4 py-2.5 text-sm font-bold text-black active:scale-[0.98] shadow-[0_0_20px_rgba(57,255,20,0.15)]"
+          className="min-h-11 shrink-0 rounded-xl bg-neon px-2.5 py-2 text-[11px] font-bold text-black active:scale-[0.98] shadow-[0_0_20px_rgba(57,255,20,0.15)] sm:px-4 sm:text-sm"
         >
-          + Recommend
+          <span className="sm:hidden">+ Rec</span>
+          <span className="hidden sm:inline">+ Recommend</span>
         </button>
       </div>
 
-      <div className="mb-3 flex items-center justify-between px-1">
+      <div className="mb-2 flex items-center justify-between px-1">
         <div className="font-orbitron text-[10px] uppercase tracking-[0.22em] text-neon/85">
           {deckLabel}
         </div>
@@ -119,7 +121,7 @@ export default function KolsClient({
         )}
       </div>
 
-      <p className="mb-6 text-center text-[10px] text-zinc-500">
+      <p className="mb-4 text-center text-[10px] text-zinc-500">
         {filtered.length} in deck · {totalApproved} approved total
       </p>
 

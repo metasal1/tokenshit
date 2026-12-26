@@ -214,9 +214,15 @@ export function formatHourLabel(hourKey: string): string {
   }
 }
 
+let dayGameSchemaReady = false;
+let dayGameSchemaPromise: Promise<void> | null = null;
+
 export async function ensureDayGameSchema() {
-  await tursoExecute(
-    `CREATE TABLE IF NOT EXISTS day_rounds (
+  if (dayGameSchemaReady) return;
+  if (dayGameSchemaPromise) return dayGameSchemaPromise;
+  dayGameSchemaPromise = (async () => {
+    await tursoExecute(
+      `CREATE TABLE IF NOT EXISTS day_rounds (
       utc_day TEXT PRIMARY KEY,
       status TEXT NOT NULL DEFAULT 'open',
       hit_pot REAL NOT NULL DEFAULT 0,
@@ -240,10 +246,10 @@ export async function ensureDayGameSchema() {
       shit_fee_sig TEXT,
       meta TEXT
     )`,
-    []
-  );
-  await tursoExecute(
-    `CREATE TABLE IF NOT EXISTS day_stakes (
+      []
+    );
+    await tursoExecute(
+      `CREATE TABLE IF NOT EXISTS day_stakes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       utc_day TEXT NOT NULL,
       wallet TEXT NOT NULL,
@@ -254,23 +260,23 @@ export async function ensureDayGameSchema() {
       twitter TEXT,
       created_at TEXT DEFAULT (datetime('now'))
     )`,
-    []
-  );
-  await tursoExecute(
-    `CREATE INDEX IF NOT EXISTS idx_day_stakes_day_side
+      []
+    );
+    await tursoExecute(
+      `CREATE INDEX IF NOT EXISTS idx_day_stakes_day_side
      ON day_stakes(utc_day, side)`,
-    []
-  );
-  await tursoExecute(
-    `CREATE INDEX IF NOT EXISTS idx_day_stakes_day_wallet
+      []
+    );
+    await tursoExecute(
+      `CREATE INDEX IF NOT EXISTS idx_day_stakes_day_wallet
      ON day_stakes(utc_day, wallet)`,
-    []
-  );
-  // Free-play race guard is enforced via UNIQUE(signature) on
-  // `free:{hour}:{walletLower}:side:{side}` — do not unique-index (wallet, side)
-  // directly because Solana addresses are case-sensitive base58.
-  await tursoExecute(
-    `CREATE TABLE IF NOT EXISTS day_prices (
+      []
+    );
+    // Free-play race guard is enforced via UNIQUE(signature) on
+    // `free:{hour}:{walletLower}:side:{side}` — do not unique-index (wallet, side)
+    // directly because Solana addresses are case-sensitive base58.
+    await tursoExecute(
+      `CREATE TABLE IF NOT EXISTS day_prices (
       utc_day TEXT NOT NULL,
       phase TEXT NOT NULL,
       asset_id TEXT NOT NULL,
@@ -282,8 +288,13 @@ export async function ensureDayGameSchema() {
       snapped_at TEXT DEFAULT (datetime('now')),
       PRIMARY KEY (utc_day, phase, asset_id)
     )`,
-    []
-  );
+      []
+    );
+    dayGameSchemaReady = true;
+  })().finally(() => {
+    if (!dayGameSchemaReady) dayGameSchemaPromise = null;
+  });
+  return dayGameSchemaPromise;
 }
 
 export async function ensureRound(utcDay: string) {

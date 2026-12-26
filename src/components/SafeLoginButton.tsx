@@ -52,7 +52,7 @@ export default function SafeLoginButton({
 
   const baseBtn =
     variant === "nav"
-      ? "px-3 py-1.5 text-xs font-semibold rounded-full bg-neon text-black hover:brightness-110 disabled:opacity-50"
+      ? "px-3 py-1.5 min-h-9 text-xs font-semibold rounded-full bg-neon text-black hover:brightness-110 disabled:opacity-50 whitespace-nowrap shrink-0"
       : variant === "block"
         ? "w-full min-h-11 rounded-xl bg-neon text-black font-bold text-sm disabled:opacity-50"
         : "min-h-11 px-5 rounded-full bg-neon text-black font-bold text-sm disabled:opacity-50";

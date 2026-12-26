@@ -15,8 +15,15 @@
 }
 
 :root {
-  /* Collapsed category ticker strip — updated live by FooterCategoryTicker */
-  --footer-ticker-h: 26px;
+  /* Layout chrome — FooterCategoryTicker / ClientLayout publish live values */
+  --footer-ticker-h: 0px;
+  --dock-h: 3.5rem; /* 56px mobile bottom HUD */
+  --header-h: 5.75rem; /* sticky nav fallback; measured live */
+}
+@media (min-width: 768px) {
+  :root {
+    --dock-h: 0px;
+  }
 }
 
 body {
@@ -154,12 +161,20 @@ textarea,
 /* Claim toast — mobile bottom-left (above dock + category ticker), desktop top-right */
 .claim-toast-wrap {
   bottom: calc(
-    4.5rem + env(safe-area-inset-bottom, 0px) + var(--footer-ticker-h, 0px)
+    var(--dock-h, 3.5rem) + 0.5rem + env(safe-area-inset-bottom, 0px) +
+      var(--footer-ticker-h, 0px)
   );
   left: 0.5rem;
   right: auto;
   top: auto;
   width: min(17.5rem, calc(100vw - 1rem));
+}
+/* Hidden while mobile nav menu is open (hamburger covers Stickers etc.) */
+html[data-mobile-menu="open"] .claim-toast-wrap,
+html[data-mobile-menu="open"] .signup-glitch-toast {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  visibility: hidden;
 }
 @media (min-width: 640px) {
   .claim-toast-wrap {
@@ -204,7 +219,8 @@ textarea,
 /* Signup toast — mobile bottom-left stacked above claim; desktop top-right */
 .signup-glitch-toast {
   bottom: calc(
-    8.25rem + env(safe-area-inset-bottom, 0px) + var(--footer-ticker-h, 0px)
+    var(--dock-h, 3.5rem) + 4.25rem + env(safe-area-inset-bottom, 0px) +
+      var(--footer-ticker-h, 0px)
   );
   left: 0.5rem;
   right: auto;
@@ -638,14 +654,17 @@ textarea,
   text-transform: uppercase;
 }
 
-/* Flat neon beta ticker under header */
+/* Flat neon beta ticker under header — demoted on mobile (dismissible chip) */
 .beta-banner-root {
   position: relative;
   z-index: 40;
   width: 100%;
   overflow: hidden;
   pointer-events: none;
-  border-b: 1px solid rgba(10, 10, 15, 0.35);
+  border-bottom: 1px solid rgba(10, 10, 15, 0.35);
+}
+.beta-banner-root.beta-banner-dismissed {
+  display: none;
 }
 .beta-banner-strip {
   position: relative;
@@ -658,6 +677,17 @@ textarea,
   white-space: nowrap;
   line-height: 1;
   padding: 0.35rem 0;
+}
+/* Mobile: quiet strip so top HUD stays lean */
+@media (max-width: 767px) {
+  .beta-banner-strip {
+    background: rgba(57, 255, 20, 0.1);
+    color: #39ff14;
+    padding: 0.28rem 0;
+  }
+  .beta-banner-root {
+    pointer-events: auto;
+  }
 }
 .beta-banner-track {
   display: inline-flex;

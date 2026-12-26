@@ -3,6 +3,7 @@
 import React, { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import { EmojiIcon } from "@/components/EmojiIcon";
+import { LedNum } from "@/components/LedNum";
 import { kolAvatarSrc } from "@/lib/kol-avatar";
 
 export type KolCard = {
@@ -39,6 +40,20 @@ function Avatar({
   const primary = kolAvatarSrc(url, handle);
   const fallback = `https://unavatar.io/twitter/${encodeURIComponent(handle)}`;
   const [src, setSrc] = useState(primary);
+  const [failed, setFailed] = useState(false);
+  const letter = (handle || "?").slice(0, 1).toUpperCase();
+
+  if (failed) {
+    return (
+      <div
+        className={`${className || ""} flex items-center justify-center bg-gradient-to-br from-zinc-900 via-[#0a0a0f] to-zinc-950`}
+        aria-hidden
+      >
+        <span className="font-monoton text-5xl text-neon/40">{letter}</span>
+      </div>
+    );
+  }
+
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
@@ -50,6 +65,7 @@ function Avatar({
       draggable={false}
       onError={() => {
         if (src !== fallback) setSrc(fallback);
+        else setFailed(true);
       }}
     />
   );
@@ -98,7 +114,6 @@ export default function KolSwipeDeck({
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (flying.current) return;
-    // Ignore primary button only for mouse; touch always ok
     if (e.pointerType === "mouse" && e.button !== 0) return;
     setIsDragging(true);
     startX.current = e.clientX;
@@ -135,7 +150,7 @@ export default function KolSwipeDeck({
 
   if (!top) {
     return (
-      <div className="rounded-3xl border border-border bg-gradient-to-b from-card to-[#0c0c14] p-8 text-center animate-[fadeIn_0.35s_ease-out]">
+      <div className="rounded-lg border-2 border-neon/30 bg-gradient-to-b from-card to-[#0c0c14] p-8 text-center animate-[fadeIn_0.35s_ease-out]">
         <div className="mb-3 flex justify-center">
           <EmojiIcon size={40}>🎉</EmojiIcon>
         </div>
@@ -167,11 +182,11 @@ export default function KolSwipeDeck({
 
   return (
     <div className="select-none">
-      <div className="relative mx-auto h-[min(440px,calc(100dvh-22rem-var(--footer-ticker-h,0px)))] w-full max-w-[min(100%,360px)] sm:max-w-[380px] sm:h-[min(440px,70vh)]">
+      <div className="relative mx-auto h-[min(480px,calc(100dvh-var(--header-h,5.75rem)-var(--dock-h,3.5rem)-var(--footer-ticker-h,0px)-9.5rem))] w-full max-w-[min(100%,360px)] sm:max-w-[380px] sm:h-[min(440px,70vh)]">
         {deck.slice(1, 3).map((k, i) => (
           <div
             key={`${k.handle}-stack-${i}`}
-            className="absolute inset-0 rounded-3xl border border-border bg-card"
+            className="absolute inset-0 rounded-lg border-2 border-neon/20 bg-card"
             style={{
               transform: `scale(${1 - (i + 1) * 0.045}) translateY(${(i + 1) * 11}px)`,
               zIndex: 10 - i,
@@ -191,7 +206,7 @@ export default function KolSwipeDeck({
           onPointerCancel={resetDrag}
         >
           <div
-            className={`relative h-full w-full overflow-hidden rounded-3xl border-2 border-border bg-card ${edgeGlow}`}
+            className={`relative flex h-full w-full flex-col overflow-hidden rounded-lg border-2 border-neon/40 bg-card ${edgeGlow}`}
             style={{
               transform: `translateX(${dragX}px) rotate(${rotate}deg)`,
               transition: isDragging
@@ -200,16 +215,15 @@ export default function KolSwipeDeck({
               opacity,
             }}
           >
-            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(57,255,20,0.07),_transparent_55%)]" />
-
-            <div className="relative h-[58%] w-full bg-zinc-950 sm:h-[260px]">
+            {/* Full-bleed character poster */}
+            <div className="relative min-h-0 flex-1 w-full bg-zinc-950">
               <Avatar
                 key={top.handle}
                 url={top.avatarUrl}
                 handle={top.handle}
                 className="absolute inset-0 h-full w-full object-cover"
               />
-              <div className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-black via-black/50 to-transparent" />
+              <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black via-black/70 to-transparent" />
 
               {top.status && (
                 <div
@@ -225,67 +239,70 @@ export default function KolSwipeDeck({
                 </div>
               )}
 
+              {/* WASTED-style stamps */}
               <div
-                className={`absolute right-4 top-6 rounded-xl border-2 border-neon bg-neon/15 px-3.5 py-1 font-orbitron text-lg font-black text-neon rotate-12 transition ${
+                className={`absolute right-4 top-6 border-[3px] border-neon bg-black/80 px-3.5 py-1 font-orbitron text-xl font-black tracking-wide text-neon rotate-12 transition ${
                   showRightHint ? "opacity-100 scale-100" : "opacity-0 scale-90"
                 }`}
               >
                 HIT
               </div>
               <div
-                className={`absolute left-4 top-6 rounded-xl border-2 border-red-500 bg-red-500/15 px-3.5 py-1 font-orbitron text-lg font-black text-red-400 -rotate-12 transition ${
+                className={`absolute left-4 top-6 border-[3px] border-red-500 bg-black/80 px-3.5 py-1 font-orbitron text-xl font-black tracking-wide text-red-400 -rotate-12 transition ${
                   showLeftHint ? "opacity-100 scale-100" : "opacity-0 scale-90"
                 }`}
               >
                 SHIT
               </div>
-            </div>
 
-            <div className="relative p-4 pt-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="truncate text-xl font-semibold text-white">
-                    {top.displayName || `@${top.handle}`}
+              {/* GTA lower-third nameplate */}
+              <div className="absolute inset-x-0 bottom-0 px-3 pb-3 pt-8">
+                <div className="flex items-end justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-lg font-bold text-white sm:text-xl">
+                      {top.displayName || `@${top.handle}`}
+                    </div>
+                    <div className="font-mono text-sm text-neon-blue">
+                      @{top.handle}
+                    </div>
                   </div>
-                  <div className="font-mono text-sm text-neon-blue/85">
-                    @{top.handle}
+                  <div className="shrink-0 text-right">
+                    <div className="font-led text-base text-neon tabular-nums tracking-tight">
+                      <LedNum>{fmtFollowers(top.followers)}</LedNum>
+                    </div>
+                    <div className="font-orbitron text-[8px] uppercase tracking-[0.16em] text-zinc-500">
+                      followers
+                    </div>
                   </div>
                 </div>
-                <div className="shrink-0 pt-0.5 text-right font-mono text-xs text-zinc-400">
-                  <span className="text-zinc-200">{fmtFollowers(top.followers)}</span>
-                  <br />
-                  followers
+                <div className="mt-2 flex items-center gap-2">
+                  <Link
+                    href={`/kols/${encodeURIComponent(top.handle)}`}
+                    className="inline-flex min-h-9 items-center gap-1 rounded-md border border-white/20 bg-black/50 px-3 py-1.5 text-xs text-zinc-200 hover:border-neon/40"
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    View card
+                  </Link>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      swipeManual("right");
+                    }}
+                    className="ml-auto inline-flex min-h-9 items-center gap-1 rounded-md border border-neon/70 bg-neon/15 px-3 py-1.5 text-xs font-semibold text-neon hover:bg-neon/25 active:scale-95 transition"
+                  >
+                    Recommend <EmojiIcon size={12}>💚</EmojiIcon>
+                  </button>
                 </div>
-              </div>
-
-              <div className="mt-3.5 flex items-center gap-2">
-                <Link
-                  href={`/kols/${encodeURIComponent(top.handle)}`}
-                  className="inline-flex min-h-9 items-center gap-1 rounded-full border border-border px-3.5 py-1.5 text-xs text-zinc-300 hover:border-neon/40"
-                  onClick={(e) => e.stopPropagation()}
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
-                  View card →
-                </Link>
-
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    swipeManual("right");
-                  }}
-                  className="ml-auto inline-flex min-h-9 items-center gap-1 rounded-full border border-neon/70 bg-neon/10 px-3.5 py-1.5 text-xs font-semibold text-neon hover:bg-neon/20 active:scale-95 transition"
-                >
-                  Recommend <EmojiIcon size={12}>💚</EmojiIcon>
-                </button>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="mt-4 mb-1 flex items-center justify-center gap-5 sm:mt-5">
+      <div className="mt-2.5 mb-1 flex items-center justify-center gap-5">
         <button
           type="button"
           onClick={() => swipeManual("left")}
@@ -309,8 +326,8 @@ export default function KolSwipeDeck({
         </button>
       </div>
 
-      <p className="mt-2.5 pb-2 text-center text-[10px] text-zinc-500">
-        Swipe or tap · right = HIT (recommend) · left = SHIT (pass)
+      <p className="mt-1.5 pb-1 text-center text-[10px] text-zinc-500">
+        Swipe or tap · right = HIT · left = SHIT
       </p>
     </div>
   );

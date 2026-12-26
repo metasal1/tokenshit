@@ -25,13 +25,12 @@ import { TokenMark } from "@/components/TokenMark";
 import { HOUR_PRODUCT, PLAY_PRODUCT } from "@/lib/hour-product";
 import { knownTokenX } from "@/lib/token-x-copy";
 import { repairLogoUrl } from "@/lib/token-logos";
-import { isMuted, sfx, toggleMuted } from "@/lib/sfx";
+import { sfx } from "@/lib/sfx";
 
 const PLAY_STAKE = 0; // free play
 const DEFAULT_MAX_PICKS = 2;
 const DEFAULT_MIN_BAL = 2_000;
 const DEFAULT_HOUR_PRIZE = 30_000;
-const TIP_KEY = "tokenshit_play_tip_v3";
 
 function fmtPct(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return "—";
@@ -255,8 +254,6 @@ export default function DayGamePanel({
   const [msg, setMsg] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [mounted, setMounted] = useState(false);
-  const [showTip, setShowTip] = useState(false);
-  const [soundOn, setSoundOn] = useState(true);
   const [justPlayed, setJustPlayed] = useState(false);
   const [solBalUi, setSolBalUi] = useState<number | null>(null);
   const [shitBalUi, setShitBalUi] = useState<number | null>(null);
@@ -307,12 +304,6 @@ export default function DayGamePanel({
 
   useEffect(() => {
     setMounted(true);
-    setSoundOn(!isMuted());
-    try {
-      if (!localStorage.getItem(TIP_KEY)) setShowTip(true);
-    } catch {
-      setShowTip(true);
-    }
     load();
     const a = setInterval(load, 12_000);
     const b = setInterval(() => setTick((t) => t + 1), 1000);
@@ -658,22 +649,6 @@ export default function DayGamePanel({
     setSide(next);
   }
 
-  function dismissTip() {
-    sfx.tap();
-    setShowTip(false);
-    try {
-      localStorage.setItem(TIP_KEY, "1");
-    } catch {
-      /* */
-    }
-  }
-
-  function onMute() {
-    const next = toggleMuted();
-    setSoundOn(!next);
-    if (!next) sfx.ding();
-  }
-
   if (!ready || loading || !status) {
     return (
       <div className="flex h-full min-h-[12rem] flex-col items-center justify-center gap-3 px-4">
@@ -735,34 +710,24 @@ export default function DayGamePanel({
             <div className="font-orbitron text-[9px] uppercase tracking-[0.18em] text-zinc-500">
               Prize this hour
             </div>
-            <div className="font-mono text-2xl font-black tabular-nums leading-none text-neon">
+            <div className="font-led text-[1.65rem] font-black tabular-nums leading-none text-neon tracking-tight">
               {fmt(
                 status?.prize?.total ??
                   (hitPot + shitPot || DEFAULT_HOUR_PRIZE)
               )}
             </div>
           </div>
-          <div className="flex items-end gap-2">
-            <div className="text-right">
-              <div className="font-orbitron text-[9px] uppercase tracking-wider text-zinc-500">
-                {urgent ? "Closing" : "Closes"}
-              </div>
-              <div
-                className={`font-mono text-2xl font-black tabular-nums leading-none ${
-                  urgent ? "text-amber-300" : "text-white"
-                }`}
-              >
-                {countdown}
-              </div>
+          <div className="text-right">
+            <div className="font-orbitron text-[9px] uppercase tracking-wider text-zinc-500">
+              {urgent ? "Closing" : "Closes"}
             </div>
-            <button
-              type="button"
-              onClick={onMute}
-              className="mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center text-sm opacity-70"
-              aria-label={soundOn ? "Mute" : "Unmute"}
+            <div
+              className={`font-led text-[1.65rem] font-black tabular-nums leading-none tracking-tight ${
+                urgent ? "text-amber-300" : "text-white"
+              }`}
             >
-              <EmojiIcon size={16}>{soundOn ? "🔊" : "🔇"}</EmojiIcon>
-            </button>
+              {countdown}
+            </div>
           </div>
         </div>
 
@@ -843,24 +808,6 @@ export default function DayGamePanel({
         )}
       </div>
 
-      {showTip && (
-        <div className="flex shrink-0 items-center gap-2 bg-neon/10 px-3 py-2 text-[11px] leading-snug text-zinc-200">
-          <span className="min-w-0 flex-1">
-            <b className="text-neon">Play:</b> tap 1 UP and 1 DOWN, then Lock.{" "}
-            FREE · 1 UP + 1 DOWN · top 3 win · {DEFAULT_HOUR_PRIZE.toLocaleString()} ${SHIT_SYMBOL}/hr · 5-hour streak · jackpot rolls
-            pot.
-          </span>
-          <button
-            type="button"
-            onClick={dismissTip}
-            className="shrink-0 font-bold text-neon"
-          >
-            OK
-          </button>
-        </div>
-      )}
-
-
       <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-transparent px-3 py-1.5 font-mono text-[11px] text-zinc-400">
         <span>
           <b className="text-neon">{status?.stats?.players ?? 0}</b> playing
@@ -874,7 +821,7 @@ export default function DayGamePanel({
           <span
             className={`rounded-md px-1.5 py-0.5 font-orbitron text-[9px] font-bold uppercase tracking-wide ${
               status?.mySides?.hit
-                ? "bg-green-500/25 text-green-300"
+                ? "bg-neon/25 text-neon"
                 : "bg-zinc-800 text-zinc-500"
             }`}
           >
@@ -962,7 +909,7 @@ export default function DayGamePanel({
             onClick={() => setSideSafe("hit")}
             className={`cursor-hit flex min-h-11 items-center justify-center gap-1.5 rounded-xl font-orbitron text-sm font-black ${
               side === "hit"
-                ? "bg-green-500 text-black shadow-[0_0_20px_rgba(34,197,94,0.35)]"
+                ? "bg-neon text-black shadow-[0_0_20px_rgba(57,255,20,0.35)]"
                 : "text-zinc-500"
             }`}
           >
@@ -1084,7 +1031,7 @@ export default function DayGamePanel({
                     <span
                       className={`absolute -left-1 -top-1 rounded-full px-1.5 font-orbitron text-[9px] font-bold uppercase ${
                         cartSide === "hit"
-                          ? "bg-green-500 text-black"
+                          ? "bg-neon text-black"
                           : "bg-red-500 text-white"
                       }`}
                     >
@@ -1103,13 +1050,13 @@ export default function DayGamePanel({
         </div>
       </div>
 
-      {/* Dock */}
+      {/* Lock HUD — opaque bar, neon top edge, no card bleed-through */}
       <div
-        className={`shrink-0 space-y-2 rounded-b-3xl border border-t-0 px-3 pb-2.5 pt-2.5 ${
+        className={`shrink-0 space-y-2 border-t-2 px-3 pb-2.5 pt-2.5 ${
           justPlayed
-            ? "border-neon/50 bg-neon/10 lock-flash"
-            : "border-neon/30 bg-[#0c0c12]"
-        } shadow-[0_-12px_32px_rgba(0,0,0,0.5)]`}
+            ? "border-neon bg-neon/10 lock-flash"
+            : "border-neon bg-[#0a0a0f]"
+        } shadow-[0_-12px_32px_rgba(0,0,0,0.55)]`}
       >
         {selected ? (
           <div className="flex items-center gap-2.5">
@@ -1129,7 +1076,7 @@ export default function DayGamePanel({
                 <span
                   className={`rounded px-1 py-0.5 font-orbitron text-[9px] font-bold ${
                     side === "hit"
-                      ? "bg-green-500/25 text-green-300"
+                      ? "bg-neon/25 text-neon"
                       : "bg-red-500/25 text-red-300"
                   }`}
                 >
@@ -1140,7 +1087,7 @@ export default function DayGamePanel({
                     selected.pct == null
                       ? "text-zinc-500"
                       : selected.pct >= 0
-                        ? "text-green-400"
+                        ? "text-neon"
                         : "text-red-400"
                   }`}
                 >
@@ -1227,7 +1174,7 @@ export default function DayGamePanel({
                 }
                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
                   c.side === "hit"
-                    ? "border-green-500/40 bg-green-500/15 text-green-300"
+                    ? "border-neon/40 bg-neon/15 text-neon"
                     : "border-red-500/40 bg-red-500/15 text-red-300"
                 }`}
               >
@@ -1253,9 +1200,9 @@ export default function DayGamePanel({
             (authenticated && cart.length === 0)
           }
           onClick={() => void play()}
-          className={`flex min-h-[3.25rem] w-full items-center justify-center gap-2 rounded-2xl font-orbitron text-sm font-black uppercase tracking-wide transition active:scale-[0.99] disabled:opacity-40 ${
+          className={`flex min-h-[3.25rem] w-full items-center justify-center gap-2 rounded-none font-orbitron text-sm font-black uppercase tracking-wide transition active:scale-[0.99] disabled:opacity-40 ${
             side === "hit"
-              ? "cursor-hit bg-green-500 text-black shadow-[0_0_28px_rgba(34,197,94,0.35)]"
+              ? "cursor-hit bg-neon text-black shadow-[0_0_28px_rgba(57,255,20,0.35)]"
               : "cursor-shit bg-red-500 text-white shadow-[0_0_28px_rgba(239,68,68,0.35)]"
           }`}
         >

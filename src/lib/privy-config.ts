@@ -1,6 +1,8 @@
 import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
 import { toSolanaWalletConnectors } from "@privy-io/react-auth/solana";
 
+const skipPrivy = process.env.NEXT_PUBLIC_SKIP_PRIVY === "1";
+
 /**
  * Browser RPC — same-origin proxy only (never ship dedicated Helius URL).
  * Server code uses SOLANA_RPC_URL / HEIUS env privately.
@@ -59,9 +61,11 @@ export function getPrivyConfig(opts?: { oauthRedirectUrl?: string }) {
     },
     externalWallets: {
       solana: {
-        connectors: toSolanaWalletConnectors({
-          shouldAutoConnect: false,
-        }),
+        connectors: skipPrivy
+          ? []
+          : toSolanaWalletConnectors({
+              shouldAutoConnect: false,
+            }),
       },
     },
     fundingMethodConfig: {

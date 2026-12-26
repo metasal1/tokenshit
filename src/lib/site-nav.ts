@@ -41,12 +41,28 @@ export const SITE_NAV: NavItem[] = [
   { href: "/shitpaper", label: "Shitpaper", primary: false, match: "prefix" },
 ];
 
-/** Mobile bottom dock */
+/** Mobile bottom dock — badge omitted (count lives in top ticker) */
 export const MOBILE_DOCK: NavItem[] = [
   { href: "/play", label: "Play", accent: "neon" },
   { href: "/claim", label: "Claim", accent: "amber" },
-  { href: "/kols", label: "KOLs", accent: "neon", badge: "2.5K" },
+  { href: "/kols", label: "KOLs", accent: "neon" },
   { href: "/referrals", label: "Refer" },
+];
+
+/** Hamburger menu sections (Play / Social / Info) */
+export const MOBILE_MENU_SECTIONS: { title: string; hrefs: string[] }[] = [
+  {
+    title: "Play",
+    hrefs: ["/play", "/claim", "/kols", "/memes", "/make", "/referrals"],
+  },
+  {
+    title: "Social",
+    hrefs: ["/chat", "/stickers", "/whales", "/winners"],
+  },
+  {
+    title: "Info",
+    hrefs: ["/tokens", "/registry", "/swap", "/store", "/stats", "/shitpaper"],
+  },
 ];
 
 export function navIsActive(pathname: string, item: NavItem): boolean {
