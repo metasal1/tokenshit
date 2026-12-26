@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useCallback, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { EmojiIcon } from "@/components/EmojiIcon";
 import { LedNum } from "@/components/LedNum";
@@ -28,20 +34,50 @@ function fmtFollowers(n: number | null | undefined): string {
   return n.toLocaleString();
 }
 
+function preloadAvatar(url: string | null, handle: string) {
+  if (typeof window === "undefined") return;
+  const src = kolAvatarSrc(url, handle);
+  const img = new Image();
+  img.decoding = "async";
+  img.src = src;
+}
+
 function Avatar({
   url,
   handle,
   className,
+  onReady,
 }: {
   url: string | null;
   handle: string;
   className?: string;
+  onReady?: () => void;
 }) {
+  // Parent remounts via key={handle} so local state resets per card
   const primary = kolAvatarSrc(url, handle);
   const fallback = `https://unavatar.io/twitter/${encodeURIComponent(handle)}`;
   const [src, setSrc] = useState(primary);
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const letter = (handle || "?").slice(0, 1).toUpperCase();
+  const readyOnce = useRef(false);
+
+  const markReady = useCallback(() => {
+    setLoaded(true);
+    if (!readyOnce.current) {
+      readyOnce.current = true;
+      onReady?.();
+    }
+  }, [onReady]);
+
+  // Cached images often finish before onLoad attaches (SSR/hydration) — sync via ref
+  const imgRef = useCallback(
+    (node: HTMLImageElement | null) => {
+      if (!node) return;
+      if (node.complete && node.naturalWidth > 0) markReady();
+    },
+    [markReady]
+  );
 
   if (failed) {
     return (
@@ -55,19 +91,35 @@ function Avatar({
   }
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      key={`${handle}-${primary}`}
-      src={src}
-      alt=""
-      className={className}
-      referrerPolicy="no-referrer"
-      draggable={false}
-      onError={() => {
-        if (src !== fallback) setSrc(fallback);
-        else setFailed(true);
-      }}
-    />
+    <>
+      {!loaded && (
+        <div
+          className={`${className || ""} absolute inset-0 animate-pulse bg-gradient-to-br from-zinc-900 via-[#12121a] to-zinc-950`}
+          aria-hidden
+        />
+      )}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        ref={imgRef}
+        src={src}
+        alt=""
+        className={`${className || ""} ${loaded ? "opacity-100" : "opacity-0"} transition-opacity duration-200`}
+        referrerPolicy="no-referrer"
+        draggable={false}
+        decoding="async"
+        fetchPriority="high"
+        onLoad={markReady}
+        onError={() => {
+          if (src !== fallback) {
+            setSrc(fallback);
+            setLoaded(false);
+          } else {
+            setFailed(true);
+            markReady();
+          }
+        }}
+      />
+    </>
   );
 }
 
@@ -78,20 +130,72 @@ export default function KolSwipeDeck({
 }: Props) {
   // Parent remounts this component via `key` when filters / deck source change
   const [deck, setDeck] = useState<KolCard[]>(initialKols);
-  const [dragX, setDragX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [exitFlash, setExitFlash] = useState<"hit" | "shit" | null>(null);
+  const [readyHandle, setReadyHandle] = useState<string | null>(null);
   const startX = useRef(0);
   const dragXRef = useRef(0);
   const flying = useRef(false);
+  const cardLayerRef = useRef<HTMLDivElement | null>(null);
+  const hintRightRef = useRef<HTMLDivElement | null>(null);
+  const hintLeftRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef(false);
+  const rafRef = useRef(0);
 
   const top = deck[0];
   const remaining = deck.length;
+  const cardReady = !!top && readyHandle === top.handle;
+
+  // Preload next 1–2 card avatars so swipes don't pop in empty posters
+  useEffect(() => {
+    const next = deck.slice(1, 3);
+    for (const k of next) {
+      preloadAvatar(k.avatarUrl, k.handle);
+    }
+  }, [deck]);
+
+  const applyDragVisual = useCallback((dx: number, animate: boolean) => {
+    const el = cardLayerRef.current;
+    if (!el) return;
+    const rotate = Math.max(Math.min(dx / 14, 16), -16);
+    const opacity = Math.max(0.55, 1 - Math.abs(dx) / 340);
+    el.style.transform = `translate3d(${dx}px, 0, 0) rotate(${rotate}deg)`;
+    el.style.opacity = String(opacity);
+    el.style.transition = animate
+      ? "transform 200ms cubic-bezier(0.2, 0.85, 0.25, 1), opacity 200ms ease"
+      : "none";
+
+    const showRight = dx > 28;
+    const showLeft = dx < -28;
+    if (hintRightRef.current) {
+      hintRightRef.current.style.opacity = showRight ? "1" : "0";
+      hintRightRef.current.style.transform = showRight
+        ? "rotate(12deg) scale(1)"
+        : "rotate(12deg) scale(0.9)";
+    }
+    if (hintLeftRef.current) {
+      hintLeftRef.current.style.opacity = showLeft ? "1" : "0";
+      hintLeftRef.current.style.transform = showLeft
+        ? "rotate(-12deg) scale(1)"
+        : "rotate(-12deg) scale(0.9)";
+    }
+  }, []);
 
   const resetDrag = useCallback(() => {
-    setDragX(0);
     dragXRef.current = 0;
+    draggingRef.current = false;
     setIsDragging(false);
+    applyDragVisual(0, true);
+  }, [applyDragVisual]);
+
+  useLayoutEffect(() => {
+    applyDragVisual(0, false);
+  }, [top?.handle, applyDragVisual]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
   }, []);
 
   const removeTop = useCallback(
@@ -104,38 +208,44 @@ export default function KolSwipeDeck({
       if (dir === "left") onSwipeLeft?.(card);
       window.setTimeout(() => {
         setDeck((d) => d.slice(1));
-        resetDrag();
+        dragXRef.current = 0;
+        draggingRef.current = false;
+        setIsDragging(false);
         setExitFlash(null);
         flying.current = false;
       }, 160);
     },
-    [deck, onSwipeLeft, onSwipeRight, resetDrag]
+    [deck, onSwipeLeft, onSwipeRight]
   );
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (flying.current) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    draggingRef.current = true;
     setIsDragging(true);
     startX.current = e.clientX;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!isDragging || flying.current) return;
+    if (!draggingRef.current || flying.current) return;
     const dx = e.clientX - startX.current;
     dragXRef.current = dx;
-    setDragX(dx);
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      applyDragVisual(dx, false);
+    });
   };
 
   const finishDrag = () => {
-    if (!isDragging || flying.current) return;
+    if (!draggingRef.current || flying.current) return;
     const threshold = 72;
     const dx = dragXRef.current;
     if (dx > threshold) {
-      setDragX(420);
+      applyDragVisual(420, true);
       removeTop("right");
     } else if (dx < -threshold) {
-      setDragX(-420);
+      applyDragVisual(-420, true);
       removeTop("left");
     } else {
       resetDrag();
@@ -144,7 +254,7 @@ export default function KolSwipeDeck({
 
   const swipeManual = (dir: "left" | "right") => {
     if (!top || flying.current) return;
-    setDragX(dir === "right" ? 420 : -420);
+    applyDragVisual(dir === "right" ? 420 : -420, true);
     removeTop(dir);
   };
 
@@ -169,16 +279,8 @@ export default function KolSwipeDeck({
     );
   }
 
-  const rotate = Math.max(Math.min(dragX / 14, 16), -16);
-  const opacity = Math.max(0.55, 1 - Math.abs(dragX) / 340);
-  const showRightHint = dragX > 28 || exitFlash === "hit";
-  const showLeftHint = dragX < -28 || exitFlash === "shit";
-  const edgeGlow =
-    dragX > 20
-      ? "shadow-[0_0_40px_rgba(57,255,20,0.25)]"
-      : dragX < -20
-        ? "shadow-[0_0_40px_rgba(248,113,113,0.22)]"
-        : "shadow-xl";
+  const showRightHint = exitFlash === "hit";
+  const showLeftHint = exitFlash === "shit";
 
   return (
     <div className="select-none">
@@ -188,9 +290,10 @@ export default function KolSwipeDeck({
             key={`${k.handle}-stack-${i}`}
             className="absolute inset-0 rounded-lg border-2 border-neon/20 bg-card"
             style={{
-              transform: `scale(${1 - (i + 1) * 0.045}) translateY(${(i + 1) * 11}px)`,
+              transform: `translate3d(0, ${(i + 1) * 11}px, 0) scale(${1 - (i + 1) * 0.045})`,
               zIndex: 10 - i,
               opacity: 0.45 - i * 0.12,
+              willChange: "transform",
             }}
             aria-hidden
           />
@@ -206,13 +309,11 @@ export default function KolSwipeDeck({
           onPointerCancel={resetDrag}
         >
           <div
-            className={`relative flex h-full w-full flex-col overflow-hidden rounded-lg border-2 border-neon/40 bg-card ${edgeGlow}`}
+            ref={cardLayerRef}
+            className="relative flex h-full w-full flex-col overflow-hidden rounded-lg border-2 border-neon/40 bg-card shadow-xl will-change-transform"
             style={{
-              transform: `translateX(${dragX}px) rotate(${rotate}deg)`,
-              transition: isDragging
-                ? "none"
-                : "transform 200ms cubic-bezier(0.2, 0.85, 0.25, 1), box-shadow 200ms ease",
-              opacity,
+              transform: "translate3d(0, 0, 0)",
+              backfaceVisibility: "hidden",
             }}
           >
             {/* Full-bleed character poster */}
@@ -222,8 +323,15 @@ export default function KolSwipeDeck({
                 url={top.avatarUrl}
                 handle={top.handle}
                 className="absolute inset-0 h-full w-full object-cover"
+                onReady={() => setReadyHandle(top.handle)}
               />
               <div className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black via-black/70 to-transparent" />
+
+              {!cardReady && (
+                <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-black/20">
+                  <div className="h-8 w-8 rounded-full border-2 border-neon/40 border-t-neon animate-spin" />
+                </div>
+              )}
 
               {top.status && (
                 <div
@@ -239,18 +347,32 @@ export default function KolSwipeDeck({
                 </div>
               )}
 
-              {/* WASTED-style stamps */}
+              {/* WASTED-style stamps — opacity/transform only (composited) */}
               <div
-                className={`absolute right-4 top-6 border-[3px] border-neon bg-black/80 px-3.5 py-1 font-orbitron text-xl font-black tracking-wide text-neon rotate-12 transition ${
-                  showRightHint ? "opacity-100 scale-100" : "opacity-0 scale-90"
-                }`}
+                ref={hintRightRef}
+                className="absolute right-4 top-6 border-[3px] border-neon bg-black/80 px-3.5 py-1 font-orbitron text-xl font-black tracking-wide text-neon"
+                style={{
+                  opacity: showRightHint ? 1 : 0,
+                  transform: showRightHint
+                    ? "rotate(12deg) scale(1)"
+                    : "rotate(12deg) scale(0.9)",
+                  transition: "opacity 120ms ease, transform 120ms ease",
+                  willChange: "opacity, transform",
+                }}
               >
                 HIT
               </div>
               <div
-                className={`absolute left-4 top-6 border-[3px] border-red-500 bg-black/80 px-3.5 py-1 font-orbitron text-xl font-black tracking-wide text-red-400 -rotate-12 transition ${
-                  showLeftHint ? "opacity-100 scale-100" : "opacity-0 scale-90"
-                }`}
+                ref={hintLeftRef}
+                className="absolute left-4 top-6 border-[3px] border-red-500 bg-black/80 px-3.5 py-1 font-orbitron text-xl font-black tracking-wide text-red-400"
+                style={{
+                  opacity: showLeftHint ? 1 : 0,
+                  transform: showLeftHint
+                    ? "rotate(-12deg) scale(1)"
+                    : "rotate(-12deg) scale(0.9)",
+                  transition: "opacity 120ms ease, transform 120ms ease",
+                  willChange: "opacity, transform",
+                }}
               >
                 SHIT
               </div>

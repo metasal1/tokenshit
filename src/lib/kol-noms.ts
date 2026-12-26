@@ -557,4 +557,15 @@ export async function listApprovedKols(limit = 200): Promise<KolNomRow[]> {
   ).slice(0, lim);
 }
 
+/** Cheap approved/live count for deck footers (no row payload). */
+export async function countApprovedKols(): Promise<number> {
+  await ensureKolNomSchema();
+  const r = await tursoExecute(
+    `SELECT COUNT(DISTINCT lower(handle)) FROM kol_nominations
+     WHERE status IN ('accepted', 'live')`,
+    []
+  );
+  return Number(r.rows[0]?.[0] || 0);
+}
+
 export { kolAvatarSrc } from "@/lib/kol-avatar";

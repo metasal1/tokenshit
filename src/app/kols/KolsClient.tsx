@@ -59,36 +59,37 @@ export default function KolsClient({
 
   return (
     <>
-      {/* Compact row: search + filter + recommend (single row on mobile) */}
-      <div className="mb-3 flex flex-nowrap items-stretch gap-1.5">
-        <input
-          type="search"
-          placeholder="Search…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-2.5 py-2 text-sm placeholder:text-zinc-600"
-        />
+      {/* Mobile: search+filter row, full Recommend below — never clips at 360px */}
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-stretch sm:gap-1.5">
+        <div className="flex min-w-0 flex-1 items-stretch gap-1.5">
+          <input
+            type="search"
+            placeholder="Search…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="min-h-11 min-w-0 flex-1 rounded-xl border border-border bg-background px-2.5 py-2 text-sm placeholder:text-zinc-600"
+          />
 
-        <select
-          value={minFollowers}
-          onChange={(e) => setMinFollowers(Number(e.target.value))}
-          className="min-h-11 w-[5.75rem] shrink-0 rounded-xl border border-border bg-background px-1.5 py-2 text-[11px] sm:w-auto sm:px-3 sm:text-sm"
-          aria-label="Follower size"
-        >
-          <option value={0}>Any</option>
-          <option value={10000}>10k+</option>
-          <option value={25000}>25k+</option>
-          <option value={50000}>50k+</option>
-          <option value={100000}>100k+</option>
-        </select>
+          <select
+            value={minFollowers}
+            onChange={(e) => setMinFollowers(Number(e.target.value))}
+            className="min-h-11 w-[5.5rem] shrink-0 rounded-xl border border-border bg-background px-1.5 py-2 text-[11px] sm:w-auto sm:px-3 sm:text-sm"
+            aria-label="Follower size"
+          >
+            <option value={0}>Any</option>
+            <option value={10000}>10k+</option>
+            <option value={25000}>25k+</option>
+            <option value={50000}>50k+</option>
+            <option value={100000}>100k+</option>
+          </select>
+        </div>
 
         <button
           type="button"
           onClick={() => openRecommendModal()}
-          className="min-h-11 shrink-0 rounded-xl bg-neon px-2.5 py-2 text-[11px] font-bold text-black active:scale-[0.98] shadow-[0_0_20px_rgba(57,255,20,0.15)] sm:px-4 sm:text-sm"
+          className="min-h-11 w-full shrink-0 rounded-xl bg-neon px-4 py-2 text-sm font-bold text-black active:scale-[0.98] shadow-[0_0_20px_rgba(57,255,20,0.15)] sm:w-auto"
         >
-          <span className="sm:hidden">+ Rec</span>
-          <span className="hidden sm:inline">+ Recommend</span>
+          + Recommend
         </button>
       </div>
 
@@ -104,7 +105,7 @@ export default function KolsClient({
         </div>
       </div>
 
-      <div className="relative mb-2">
+      <div className="relative mb-2 overflow-x-clip">
         <KolSwipeDeck
           key={`${search}-${minFollowers}`}
           kols={filtered}

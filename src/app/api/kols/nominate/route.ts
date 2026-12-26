@@ -26,7 +26,8 @@ const LOOKUP_CACHE = new Map<
 const LOOKUP_CACHE_TTL_MS = 10 * 60 * 1000;
 /** Failures cache briefly so a transient X outage doesn't lock a handle for 10m */
 const LOOKUP_FAIL_CACHE_TTL_MS = 45_000;
-const LOOKUP_TIMEOUT_MS = 11_000;
+/** Keep under client abort (~7s) so the sheet never hangs on Looking up… */
+const LOOKUP_TIMEOUT_MS = 6_500;
 const LOOKUP_CACHE_MAX = 500;
 
 function cacheGet(handle: string) {
@@ -52,20 +53,25 @@ function cacheSet(handle: string, status: number, body: Record<string, unknown>)
 }
 
 async function lookupWithTimeout(handle: string) {
-  return Promise.race([
-    lookupKolProfile(handle),
-    new Promise<Awaited<ReturnType<typeof lookupKolProfile>>>((resolve) =>
-      setTimeout(
-        () =>
-          resolve({
-            ok: false,
-            error: "X lookup timed out — try again",
-            code: "lookup_timeout",
-          }),
-        LOOKUP_TIMEOUT_MS
-      )
-    ),
-  ]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      lookupKolProfile(handle),
+      new Promise<Awaited<ReturnType<typeof lookupKolProfile>>>((resolve) => {
+        timer = setTimeout(
+          () =>
+            resolve({
+              ok: false,
+              error: "X lookup timed out — try again",
+              code: "lookup_timeout",
+            }),
+          LOOKUP_TIMEOUT_MS
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /** GET ?handle=@foo — live X lookup (rate-limited, cached) */

@@ -15,7 +15,7 @@ export default function KolAvatarImg({
   className?: string;
   size?: number;
 }) {
-  const primary = kolAvatarSrc(url, handle);
+  const primary = kolAvatarSrc(url, handle, "medium");
   const fallback = `https://unavatar.io/twitter/${encodeURIComponent(handle)}`;
   const [src, setSrc] = useState(primary);
   const [failed, setFailed] = useState(false);
