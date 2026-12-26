@@ -1,11 +1,13 @@
-import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
+import type { PrivyClientConfig } from "@privy-io/react-auth";
 import { toSolanaWalletConnectors } from "@privy-io/react-auth/solana";
-
-const skipPrivy = process.env.NEXT_PUBLIC_SKIP_PRIVY === "1";
+import { createSolanaRpc, createSolanaRpcSubscriptions } from "@solana/kit";
 
 /**
  * Browser RPC — same-origin proxy only (never ship dedicated Helius URL).
  * Server code uses SOLANA_RPC_URL / HEIUS env privately.
+ *
+ * NEXT_PUBLIC_SKIP_PRIVY=1 swaps Privy modules via webpack aliases in
+ * next.config.ts; keep real connectors here so production typing stays valid.
  */
 function browserRpcHttp(): string {
   if (typeof window !== "undefined") {
@@ -29,7 +31,9 @@ export const SOLANA_WS_RPC =
 /**
  * Privy config for TOKENSHIT — Solana only (no EVM).
  */
-export function getPrivyConfig(opts?: { oauthRedirectUrl?: string }) {
+export function getPrivyConfig(opts?: {
+  oauthRedirectUrl?: string;
+}): PrivyClientConfig {
   const redirect =
     opts?.oauthRedirectUrl ||
     (typeof window !== "undefined"
@@ -42,30 +46,28 @@ export function getPrivyConfig(opts?: { oauthRedirectUrl?: string }) {
       : SOLANA_HTTP_RPC;
 
   return {
-    loginMethods: ["email", "twitter"] as ("email" | "twitter")[],
+    loginMethods: ["email", "twitter"],
     appearance: {
-      theme: "dark" as const,
-      accentColor: "#39ff14" as `#${string}`,
+      theme: "dark",
+      accentColor: "#39ff14",
       logo: "https://tokenshit.com/icons/icon-192.png",
-      walletChainType: "solana-only" as const,
+      walletChainType: "solana-only",
       showWalletLoginFirst: false,
     },
     embeddedWallets: {
       ethereum: {
-        createOnLogin: "off" as const,
+        createOnLogin: "off",
       },
       solana: {
         // Always ensure a Solana embedded wallet (X+GH-only users were stuck)
-        createOnLogin: "all-users" as const,
+        createOnLogin: "all-users",
       },
     },
     externalWallets: {
       solana: {
-        connectors: skipPrivy
-          ? []
-          : toSolanaWalletConnectors({
-              shouldAutoConnect: false,
-            }),
+        connectors: toSolanaWalletConnectors({
+          shouldAutoConnect: false,
+        }),
       },
     },
     fundingMethodConfig: {
