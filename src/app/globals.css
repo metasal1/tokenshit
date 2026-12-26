@@ -14,6 +14,11 @@
   --font-mono: var(--font-geist-mono);
 }
 
+:root {
+  /* Collapsed category ticker strip — updated live by FooterCategoryTicker */
+  --footer-ticker-h: 26px;
+}
+
 body {
   background: var(--color-background);
   color: var(--color-foreground);
@@ -146,9 +151,11 @@ textarea,
   border-radius: 3px;
 }
 
-/* Claim toast — mobile bottom-left (above dock), desktop top-right */
+/* Claim toast — mobile bottom-left (above dock + category ticker), desktop top-right */
 .claim-toast-wrap {
-  bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(
+    4.5rem + env(safe-area-inset-bottom, 0px) + var(--footer-ticker-h, 0px)
+  );
   left: 0.5rem;
   right: auto;
   top: auto;
@@ -196,7 +203,9 @@ textarea,
 
 /* Signup toast — mobile bottom-left stacked above claim; desktop top-right */
 .signup-glitch-toast {
-  bottom: calc(8.25rem + env(safe-area-inset-bottom, 0px));
+  bottom: calc(
+    8.25rem + env(safe-area-inset-bottom, 0px) + var(--footer-ticker-h, 0px)
+  );
   left: 0.5rem;
   right: auto;
   top: auto;

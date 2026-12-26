@@ -167,7 +167,7 @@ export default function KolSwipeDeck({
 
   return (
     <div className="select-none">
-      <div className="relative mx-auto h-[min(440px,70vh)] w-full max-w-[min(100%,360px)] sm:max-w-[380px]">
+      <div className="relative mx-auto h-[min(440px,calc(100dvh-22rem-var(--footer-ticker-h,0px)))] w-full max-w-[min(100%,360px)] sm:max-w-[380px] sm:h-[min(440px,70vh)]">
         {deck.slice(1, 3).map((k, i) => (
           <div
             key={`${k.handle}-stack-${i}`}
@@ -285,7 +285,7 @@ export default function KolSwipeDeck({
         </div>
       </div>
 
-      <div className="mt-5 flex items-center justify-center gap-5">
+      <div className="mt-4 mb-1 flex items-center justify-center gap-5 sm:mt-5">
         <button
           type="button"
           onClick={() => swipeManual("left")}
@@ -309,7 +309,7 @@ export default function KolSwipeDeck({
         </button>
       </div>
 
-      <p className="mt-2.5 text-center text-[10px] text-zinc-500">
+      <p className="mt-2.5 pb-2 text-center text-[10px] text-zinc-500">
         Swipe or tap · right = HIT (recommend) · left = SHIT (pass)
       </p>
     </div>
