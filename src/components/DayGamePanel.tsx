@@ -467,19 +467,17 @@ export default function DayGamePanel({
       sfx.error();
       return;
     }
-    const maxP = status?.maxPicks ?? DEFAULT_MAX_PICKS;
-    const remaining = Math.max(0, maxP - playedAssets.size);
     setSelected(bag);
     setErr(null);
     setCart((prev) => {
       if (prev.some((c) => c.assetId === bag.assetId)) {
         return prev.filter((c) => c.assetId !== bag.assetId);
       }
-      const sideUsed = (status?.mySides?.[side] || 0) + prev.filter((c) => c.side === side).length;
+      const sideUsed =
+        (status?.mySides?.[side] || 0) +
+        prev.filter((c) => c.side === side).length;
       if (sideUsed >= 1) {
-        setErr(
-          `Already have 1 ${side === "hit" ? "UP" : "DOWN"} this hour`
-        );
+        setErr(`Already have 1 ${side === "hit" ? "UP" : "DOWN"} this hour`);
         sfx.error();
         return prev;
       }
@@ -640,7 +638,16 @@ export default function DayGamePanel({
   function pickBag(m: Major | SearchHit | Leader) {
     sfx.unlock();
     setMsg(null);
-    toggleCart(toMajor(m));
+    const bag = toMajor(m);
+    const now = Date.now();
+    const last = lastBagTap.current;
+    if (last && last.id === bag.assetId && now - last.t < 380) {
+      lastBagTap.current = null;
+      void play(bag);
+      return;
+    }
+    lastBagTap.current = { id: bag.assetId, t: now };
+    toggleCart(bag);
   }
 
 
@@ -854,7 +861,7 @@ export default function DayGamePanel({
       )}
 
 
-      <div className="flex shrink-0 items-center justify-center gap-3 bg-transparent px-3 py-1.5 font-mono text-[11px] text-zinc-400">
+      <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-transparent px-3 py-1.5 font-mono text-[11px] text-zinc-400">
         <span>
           <b className="text-neon">{status?.stats?.players ?? 0}</b> playing
         </span>
@@ -863,18 +870,32 @@ export default function DayGamePanel({
           <b className="text-zinc-200">{status?.stats?.plays ?? 0}</b> picks
         </span>
         <span className="text-zinc-600">·</span>
-        <span>
-          you{" "}
-          <b className="text-amber-300">
-            {(status?.mySides?.hit || 0) ? "UP✓" : "UP"}
-            {" · "}
-            {(status?.mySides?.shit || 0) ? "DOWN✓" : "DOWN"}
-          </b>
+        <span className="inline-flex items-center gap-1.5">
+          <span
+            className={`rounded-md px-1.5 py-0.5 font-orbitron text-[9px] font-bold uppercase tracking-wide ${
+              status?.mySides?.hit
+                ? "bg-green-500/25 text-green-300"
+                : "bg-zinc-800 text-zinc-500"
+            }`}
+          >
+            {status?.mySides?.hit ? "UP ✓" : "UP"}
+          </span>
+          <span
+            className={`rounded-md px-1.5 py-0.5 font-orbitron text-[9px] font-bold uppercase tracking-wide ${
+              status?.mySides?.shit
+                ? "bg-red-500/25 text-red-300"
+                : "bg-zinc-800 text-zinc-500"
+            }`}
+          >
+            {status?.mySides?.shit ? "DOWN ✓" : "DOWN"}
+          </span>
         </span>
         {cart.length > 0 && (
           <>
             <span className="text-zinc-600">·</span>
-            <span className="text-amber-300">cart {cart.length}</span>
+            <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-amber-300">
+              cart {cart.length}
+            </span>
           </>
         )}
       </div>
@@ -985,29 +1006,36 @@ export default function DayGamePanel({
         >
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
             {bags.map((m) => {
-              const on = selected?.assetId === m.assetId || cart.some((c) => c.assetId === m.assetId);
+              const inCart = cart.some((c) => c.assetId === m.assetId);
+              const on =
+                selected?.assetId === m.assetId || inCart;
               const pct = m.pct;
               const pctKnown = pct != null && Number.isFinite(pct);
               const pctUp = pctKnown && (pct as number) >= 0;
               const mine = myMap.get(m.assetId) || 0;
+              const playedAny = (status?.myTickets || []).some(
+                (t) => t.assetId === m.assetId
+              );
+              const cartSide = cart.find((c) => c.assetId === m.assetId)?.side;
               return (
                 <button
                   key={m.assetId}
                   type="button"
-                  disabled={busy}
+                  disabled={busy || playedAny}
                   onClick={() => pickBag(m)}
-                  onDoubleClick={(e) => {
-                    e.preventDefault();
-                    sfx.unlock();
-                    void play(m);
-                  }}
-                  title="Double-tap to play"
-                  className={`relative flex flex-col items-center gap-0.5 rounded-2xl border p-2 transition active:scale-[0.97] disabled:opacity-50 ${
-                    on
-                      ? side === "hit"
-                        ? "border-green-400 bg-green-950/70 ring-2 ring-green-400/40"
-                        : "border-red-400 bg-red-950/70 ring-2 ring-red-400/40"
-                      : "border-zinc-800 bg-zinc-950/90 hover:border-zinc-600"
+                  title={
+                    playedAny
+                      ? "Already locked this hour"
+                      : "Tap to add · double-tap to lock"
+                  }
+                  className={`relative flex min-h-[5.5rem] flex-col items-center gap-0.5 rounded-2xl border p-2 transition active:scale-[0.97] disabled:opacity-55 ${
+                    playedAny
+                      ? "border-neon/35 bg-neon/5"
+                      : on
+                        ? side === "hit" || cartSide === "hit"
+                          ? "border-green-400 bg-green-950/70 ring-2 ring-green-400/40 vote-pop"
+                          : "border-red-400 bg-red-950/70 ring-2 ring-red-400/40 vote-pop"
+                        : "border-zinc-800 bg-zinc-950/90 hover:border-zinc-600"
                   }`}
                 >
                   <TokenMark
@@ -1035,9 +1063,32 @@ export default function DayGamePanel({
                   <span className="font-mono text-[9px] tabular-nums text-zinc-500">
                     ${fmtPrice(m.price)}
                   </span>
-                  {mine > 0 && (
+                  {(m.hitPlays || m.shitPlays) ? (
+                    <span className="font-mono text-[8px] tabular-nums text-zinc-600">
+                      <span className="text-green-500/80">{m.hitPlays || 0}↑</span>
+                      {" "}
+                      <span className="text-red-400/80">{m.shitPlays || 0}↓</span>
+                    </span>
+                  ) : null}
+                  {playedAny && (
+                    <span className="absolute -right-1 -top-1 rounded-full bg-neon px-1.5 font-orbitron text-[9px] font-bold uppercase tracking-wide text-black">
+                      Locked
+                    </span>
+                  )}
+                  {!playedAny && mine > 0 && (
                     <span className="absolute -right-1 -top-1 rounded-full bg-neon px-1.5 font-mono text-[10px] font-bold text-black">
                       ×{mine}
+                    </span>
+                  )}
+                  {!playedAny && inCart && (
+                    <span
+                      className={`absolute -left-1 -top-1 rounded-full px-1.5 font-orbitron text-[9px] font-bold uppercase ${
+                        cartSide === "hit"
+                          ? "bg-green-500 text-black"
+                          : "bg-red-500 text-white"
+                      }`}
+                    >
+                      {cartSide === "hit" ? "UP" : "DOWN"}
                     </span>
                   )}
                 </button>
@@ -1056,7 +1107,7 @@ export default function DayGamePanel({
       <div
         className={`shrink-0 space-y-2 rounded-b-3xl border border-t-0 px-3 pb-[max(0.6rem,env(safe-area-inset-bottom))] pt-2.5 ${
           justPlayed
-            ? "border-neon/50 bg-neon/10"
+            ? "border-neon/50 bg-neon/10 lock-flash"
             : "border-neon/30 bg-[#0c0c12]"
         } shadow-[0_-12px_32px_rgba(0,0,0,0.5)]`}
       >
@@ -1114,7 +1165,9 @@ export default function DayGamePanel({
             </div>
           </div>
         ) : (
-          <p className="text-center text-xs text-zinc-500">Tap bag · double-tap to play</p>
+          <p className="text-center text-xs text-zinc-500">
+            Tap bag to cart · double-tap to lock · 1 UP + 1 DOWN
+          </p>
         )}
 
         {(err || msg || phase) && (

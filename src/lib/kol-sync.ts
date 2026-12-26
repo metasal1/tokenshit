@@ -176,6 +176,13 @@ export async function upsertListMemberAsLive(m: ListMember): Promise<{
        WHERE id = ?`,
       [status, followers, name, avatar, note, id]
     );
+    // Clear leftover pending duplicates for this handle (e.g. cented7 / airdropfinds)
+    try {
+      const { supersedeSiblingPending } = await import("@/lib/kol-noms");
+      await supersedeSiblingPending(handle, id);
+    } catch {
+      /* non-fatal */
+    }
     return { handle, action: "update" };
   }
   await tursoExecute(

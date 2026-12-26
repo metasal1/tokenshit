@@ -266,6 +266,9 @@ export async function ensureDayGameSchema() {
      ON day_stakes(utc_day, wallet)`,
     []
   );
+  // Free-play race guard is enforced via UNIQUE(signature) on
+  // `free:{hour}:{walletLower}:side:{side}` — do not unique-index (wallet, side)
+  // directly because Solana addresses are case-sensitive base58.
   await tursoExecute(
     `CREATE TABLE IF NOT EXISTS day_prices (
       utc_day TEXT NOT NULL,
@@ -1422,9 +1425,12 @@ export async function recordStake(opts: {
     // Open snap in background — do not block lock on live prices
     void ensureOpenSnapForAsset(hour, opts.assetId).catch(() => {});
 
+    // Signature keys the side lock (1 UP + 1 DOWN). Asset is stored in the row;
+    // UNIQUE(signature) closes the race where two concurrent POSTs both pass
+    // countWalletSidePicks. Keep wallet casing intact (Solana base58 is case-sensitive).
     const signature =
       opts.signature?.trim() ||
-      `free:${hour}:${opts.wallet.toLowerCase()}:${opts.assetId}:${opts.side}`;
+      `free:${hour}:${opts.wallet.toLowerCase()}:side:${opts.side}`;
 
     try {
       await tursoExecute(
@@ -1443,7 +1449,11 @@ export async function recordStake(opts: {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (/unique|UNIQUE/i.test(msg)) {
-        return { ok: false, error: "Already locked this pick", status: 409 };
+        return {
+          ok: false,
+          error: `Already used your 1 ${opts.side === "hit" ? "UP" : "DOWN"} this hour`,
+          status: 409,
+        };
       }
       return { ok: false, error: msg, status: 500 };
     }
