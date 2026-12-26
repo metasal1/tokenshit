@@ -121,7 +121,7 @@ export default async function KolsPage() {
   return (
     <main className="mx-auto w-full max-w-2xl px-4 pb-[calc(1.25rem+var(--dock-h,3.5rem)+var(--footer-ticker-h,0px))] pt-3 sm:pt-10">
       <div className="mb-3 text-center sm:mb-6">
-        <p className="font-orbitron text-[10px] uppercase tracking-[0.28em] text-neon flex items-center justify-center gap-2">
+        <p className="gta-mission-strip text-[10px] text-neon flex items-center justify-center gap-2">
           <EmojiIcon size={13}>🎯</EmojiIcon>
           HIT / SHIT COURT
           <EmojiIcon size={13}>💚</EmojiIcon>

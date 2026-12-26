@@ -646,6 +646,128 @@ html[data-mobile-menu="open"] .signup-glitch-toast {
   letter-spacing: 0.04em;
 }
 
+/* ── GTA / Vice City HUD primitives (static — no drag-time paint thrash) ── */
+.gta-hud-frame {
+  position: relative;
+  isolation: isolate;
+}
+.gta-hud-frame::before,
+.gta-hud-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+/* Outer corner ticks */
+.gta-hud-frame::before {
+  background:
+    linear-gradient(#39ff14, #39ff14) left top / 14px 2px no-repeat,
+    linear-gradient(#39ff14, #39ff14) left top / 2px 14px no-repeat,
+    linear-gradient(#39ff14, #39ff14) right top / 14px 2px no-repeat,
+    linear-gradient(#39ff14, #39ff14) right top / 2px 14px no-repeat,
+    linear-gradient(#39ff14, #39ff14) left bottom / 14px 2px no-repeat,
+    linear-gradient(#39ff14, #39ff14) left bottom / 2px 14px no-repeat,
+    linear-gradient(#39ff14, #39ff14) right bottom / 14px 2px no-repeat,
+    linear-gradient(#39ff14, #39ff14) right bottom / 2px 14px no-repeat;
+}
+/* Inner double-line inset */
+.gta-hud-frame::after {
+  inset: 4px;
+  border: 1px solid rgba(57, 255, 20, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 248, 231, 0.06);
+}
+.gta-hud-frame-danger::before {
+  background:
+    linear-gradient(#ff2d55, #ff2d55) left top / 14px 2px no-repeat,
+    linear-gradient(#ff2d55, #ff2d55) left top / 2px 14px no-repeat,
+    linear-gradient(#ff2d55, #ff2d55) right top / 14px 2px no-repeat,
+    linear-gradient(#ff2d55, #ff2d55) right top / 2px 14px no-repeat,
+    linear-gradient(#ff2d55, #ff2d55) left bottom / 14px 2px no-repeat,
+    linear-gradient(#ff2d55, #ff2d55) left bottom / 2px 14px no-repeat,
+    linear-gradient(#ff2d55, #ff2d55) right bottom / 14px 2px no-repeat,
+    linear-gradient(#ff2d55, #ff2d55) right bottom / 2px 14px no-repeat;
+}
+.gta-hud-frame-danger::after {
+  border-color: rgba(255, 45, 85, 0.28);
+}
+.gta-hud-frame-cream::before {
+  background:
+    linear-gradient(#fff8e7, #fff8e7) left top / 14px 2px no-repeat,
+    linear-gradient(#fff8e7, #fff8e7) left top / 2px 14px no-repeat,
+    linear-gradient(#fff8e7, #fff8e7) right top / 14px 2px no-repeat,
+    linear-gradient(#fff8e7, #fff8e7) right top / 2px 14px no-repeat,
+    linear-gradient(#fff8e7, #fff8e7) left bottom / 14px 2px no-repeat,
+    linear-gradient(#fff8e7, #fff8e7) left bottom / 2px 14px no-repeat,
+    linear-gradient(#fff8e7, #fff8e7) right bottom / 14px 2px no-repeat,
+    linear-gradient(#fff8e7, #fff8e7) right bottom / 2px 14px no-repeat;
+}
+.gta-mission-strip {
+  font-family: var(--font-orbitron), system-ui, sans-serif;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  font-weight: 800;
+  color: #fff8e7;
+  text-shadow: 0 0 12px rgba(240, 192, 64, 0.35);
+}
+.gta-led-glow {
+  text-shadow:
+    0 0 6px rgba(57, 255, 20, 0.55),
+    0 0 18px rgba(57, 255, 20, 0.28);
+}
+.gta-led-glow-warn {
+  text-shadow:
+    0 0 6px rgba(251, 191, 36, 0.55),
+    0 0 18px rgba(251, 191, 36, 0.28);
+}
+.gta-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid rgba(57, 255, 20, 0.35);
+  background: rgba(10, 10, 15, 0.92);
+  color: #fff8e7;
+  font-family: var(--font-orbitron), system-ui, sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 0.28rem 0.55rem;
+  box-shadow: inset 0 0 0 1px rgba(255, 248, 231, 0.06);
+}
+.gta-poster-frame {
+  border: 3px solid #0a0a0f;
+  outline: 2px solid rgba(57, 255, 20, 0.55);
+  outline-offset: -5px;
+  /* Static offset shadow — never mutate during drag */
+  box-shadow:
+    6px 6px 0 #0a0a0f,
+    0 0 0 1px rgba(255, 248, 231, 0.12);
+}
+.gta-nameplate {
+  background: linear-gradient(180deg, rgba(10, 10, 15, 0.15) 0%, rgba(10, 10, 15, 0.92) 40%, #0a0a0f 100%);
+  border-top: 2px solid #39ff14;
+}
+.gta-wanted-stars {
+  display: inline-flex;
+  gap: 2px;
+  letter-spacing: 0;
+  color: #f0c040;
+  text-shadow: 0 0 8px rgba(240, 192, 64, 0.45);
+  font-size: 11px;
+  line-height: 1;
+}
+.gta-stamp {
+  font-family: var(--font-orbitron), system-ui, sans-serif;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-width: 3px;
+  border-style: solid;
+  background: rgba(10, 10, 15, 0.88);
+  padding: 0.2rem 0.7rem;
+}
+
 /* Secondary UI type — menus, nav labels, section chips */
 .font-nav,
 .nav-orbitron {

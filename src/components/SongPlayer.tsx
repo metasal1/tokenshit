@@ -284,7 +284,7 @@ export function SongPlayerControl({
 }) {
   const { playing, muted, togglePlay, toggleMute } = useSongPlayer();
 
-  // Mobile top bar: single TOKENSHIT FM radio pill (SFX mute lives in hamburger).
+  // Mobile top bar: single TOKEN$HIT FM radio strip (SFX mute lives in hamburger).
   if (compact) {
     return (
       <button
@@ -292,9 +292,9 @@ export function SongPlayerControl({
         data-song-player
         onClick={togglePlay}
         aria-label={playing ? "Pause TokenShit FM" : "Play TokenShit FM"}
-        title={playing ? "Pause TOKENSHIT FM" : "Play TOKENSHIT FM"}
-        className={`inline-flex h-8 max-w-[7.5rem] items-center gap-1 rounded-full border border-zinc-700/80 bg-zinc-950/90 pl-1.5 pr-2 shadow-[0_0_0_1px_rgba(57,255,20,0.08)] backdrop-blur-md active:scale-95 transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neon ${
-          playing ? "border-neon/40 text-neon shadow-[0_0_12px_rgba(57,255,20,0.18)]" : "text-neon"
+        title={playing ? "Pause TOKEN$HIT FM" : "Play TOKEN$HIT FM"}
+        className={`inline-flex h-8 max-w-[7.75rem] items-center gap-1 border border-neon/35 bg-[#0a0a0f] pl-1.5 pr-2 shadow-[2px_2px_0_#050508] active:scale-95 transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neon ${
+          playing ? "border-neon/70 text-neon" : "text-neon"
         }`}
       >
         <EqBars active={playing && !muted} />
@@ -308,11 +308,9 @@ export function SongPlayerControl({
             <path d="M7 4.5v15l13-7.5L7 4.5z" />
           </svg>
         )}
-        {playing ? (
-          <span className="truncate font-orbitron text-[8px] uppercase tracking-[0.12em] text-amber-300/90">
-            FM
-          </span>
-        ) : null}
+        <span className="truncate font-orbitron text-[8px] uppercase tracking-[0.12em] text-[#fff8e7]/90">
+          FM
+        </span>
       </button>
     );
   }
@@ -320,15 +318,15 @@ export function SongPlayerControl({
   return (
     <div
       data-song-player
-      className={`inline-flex h-8 items-center gap-1 rounded-full border border-zinc-700/80 bg-zinc-950/90 pl-2 pr-1 shadow-[0_0_0_1px_rgba(57,255,20,0.08)] backdrop-blur-md ${
-        playing ? "border-neon/40 shadow-[0_0_12px_rgba(57,255,20,0.18)]" : ""
+      className={`inline-flex h-8 items-center gap-1 border border-neon/35 bg-[#0a0a0f] pl-2 pr-1 shadow-[2px_2px_0_#050508] ${
+        playing ? "border-neon/70" : ""
       }`}
       role="group"
-      aria-label="TokenShit song player"
+      aria-label="TokenShit FM"
     >
       <EqBars active={playing && !muted} />
-      <span className="font-orbitron text-[9px] uppercase tracking-[0.14em] text-amber-300/90 select-none pr-0.5">
-        TOKENSHIT
+      <span className="font-orbitron text-[9px] uppercase tracking-[0.14em] text-[#fff8e7] select-none pr-0.5">
+        TOKEN$HIT FM
       </span>
       <button
         type="button"
