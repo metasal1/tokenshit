@@ -1,0 +1,61 @@
+.eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+  width: 14px;
+  flex-shrink: 0;
+}
+
+.eq i {
+  display: block;
+  width: 2px;
+  height: 4px;
+  border-radius: 1px;
+  background: #eab308;
+  opacity: 0.55;
+  transform-origin: bottom;
+}
+
+.eqPlaying i {
+  opacity: 1;
+  background: #39ff14;
+  animation: songEqBounce 0.85s ease-in-out infinite;
+}
+
+.eqPlaying i:nth-child(1) {
+  animation-delay: 0s;
+  height: 5px;
+}
+
+.eqPlaying i:nth-child(2) {
+  animation-delay: 0.15s;
+  height: 10px;
+}
+
+.eqPlaying i:nth-child(3) {
+  animation-delay: 0.3s;
+  height: 7px;
+}
+
+.eqPlaying i:nth-child(4) {
+  animation-delay: 0.45s;
+  height: 11px;
+}
+
+@keyframes songEqBounce {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eqPlaying i {
+    animation: none;
+    transform: scaleY(0.85);
+  }
+}

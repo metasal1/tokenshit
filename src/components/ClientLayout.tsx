@@ -16,6 +16,7 @@ import XFollowersBadge from '@/components/XFollowersBadge';
 import HeaderTicker from '@/components/HeaderTicker';
 import FooterCategoryTicker from '@/components/FooterCategoryTicker';
 import SfxMuteToggle from '@/components/SfxMuteToggle';
+import { SongPlayerProvider, SongPlayerControl } from '@/components/SongPlayer';
 import PwaProvider from '@/components/PwaProvider';
 import ShitBalanceBadge from '@/components/ShitBalanceBadge';
 import EmailSignupModal from '@/components/EmailSignupModal';
@@ -324,12 +325,14 @@ function Layout({ children }: { children: React.ReactNode }) {
           <ShitBalanceBadge />
           <XFollowersBadge compact />
           <ShareRefButton variant="compact" path="/" showLogin={false} />
+          <SongPlayerControl />
           <SfxMuteToggle />
           {mounted && <LoginButton />}
         </div>
 
         {/* Tablet / phone top bar */}
         <div className="flex md:hidden items-center gap-1.5">
+          <SongPlayerControl compact />
           <ShitBalanceBadge />
           {mounted && <LoginButton />}
           <button
@@ -360,9 +363,12 @@ function Layout({ children }: { children: React.ReactNode }) {
       {/* Mobile / tablet full menu */}
       {menuOpen && (
         <div className="md:hidden border-t border-border bg-background/98 backdrop-blur-xl px-3 py-3 space-y-1">
-          <p className="px-2 pb-1 text-[9px] font-orbitron uppercase tracking-[0.18em] text-zinc-600">
-            Menu
-          </p>
+          <div className="flex items-center justify-between gap-2 px-2 pb-2">
+            <p className="text-[9px] font-orbitron uppercase tracking-[0.18em] text-zinc-600">
+              Menu
+            </p>
+            <SongPlayerControl />
+          </div>
           {SITE_NAV.map((item) => {
             const active = navIsActive(pathname, item);
             return (
@@ -404,6 +410,7 @@ function Layout({ children }: { children: React.ReactNode }) {
   );
 
   return (
+    <SongPlayerProvider>
     <CanvasShell>
       {nav}
       <InAppBrowserBanner />
@@ -612,6 +619,7 @@ function Layout({ children }: { children: React.ReactNode }) {
         </p>
       </footer>
     </CanvasShell>
+    </SongPlayerProvider>
   );
 }
 
