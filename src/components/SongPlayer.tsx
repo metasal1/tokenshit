@@ -299,11 +299,12 @@ export function SongPlayerControl({
   const { playing, muted, togglePlay, toggleMute } = useSongPlayer();
 
   // Mobile top bar: TOKENSHIT FM pill with play/pause + explicit song mute.
+  // Keep the pill tight (≤360/390) — EQ + play + mute only; "FM" label would crowd the logo.
   if (compact) {
     return (
       <div
         data-song-player
-        className={`inline-flex h-8 max-w-[9.5rem] items-center gap-0.5 rounded-full border border-zinc-700/80 bg-zinc-950/90 pl-1.5 pr-0.5 shadow-[0_0_0_1px_rgba(57,255,20,0.08)] backdrop-blur-md ${
+        className={`inline-flex h-8 items-center gap-0 rounded-full border border-zinc-700/80 bg-zinc-950/90 pl-1.5 pr-0.5 shadow-[0_0_0_1px_rgba(57,255,20,0.08)] backdrop-blur-md ${
           playing
             ? "border-neon/40 text-neon shadow-[0_0_12px_rgba(57,255,20,0.18)]"
             : "text-neon"
@@ -317,7 +318,7 @@ export function SongPlayerControl({
           onClick={togglePlay}
           aria-label={playing ? "Pause TokenShit FM" : "Play TokenShit FM"}
           title={playing ? "Pause TOKENSHIT FM" : "Play TOKENSHIT FM"}
-          className="inline-flex h-7 items-center gap-0.5 rounded-full px-1 text-neon active:scale-95 transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neon"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-neon active:scale-95 transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neon"
         >
           {playing ? (
             <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden className="shrink-0">
@@ -329,11 +330,6 @@ export function SongPlayerControl({
               <path d="M7 4.5v15l13-7.5L7 4.5z" />
             </svg>
           )}
-          {playing ? (
-            <span className="truncate font-orbitron text-[8px] uppercase tracking-[0.12em] text-amber-300/90">
-              FM
-            </span>
-          ) : null}
         </button>
         <button
           type="button"
