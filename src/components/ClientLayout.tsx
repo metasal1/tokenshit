@@ -393,10 +393,11 @@ function Layout({ children }: { children: React.ReactNode }) {
           {mounted && <LoginButton />}
         </div>
 
-        {/* Tablet / phone top bar — keep ≤360px without sideways scroll */}
+        {/* Tablet / phone top bar — keep ≤390px without logo/FM collision */}
         <div className="flex md:hidden shrink-0 items-center gap-1">
           <SongPlayerControl compact />
-          <ShitBalanceBadge className="max-[379px]:hidden" />
+          {/* Balance chip waits until there is room for FM play+mute + login */}
+          <ShitBalanceBadge className="max-[439px]:hidden" />
           {mounted && <LoginButton />}
           <button
             type="button"

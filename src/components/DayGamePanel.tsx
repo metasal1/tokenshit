@@ -847,8 +847,10 @@ export default function DayGamePanel({
         )}
       </div>
 
+      {/* Paid-play only: free / gasless rounds do not spend user SOL for fees. */}
       {authenticated &&
         wallet &&
+        !(status?.freePlay ?? true) &&
         solBalUi != null &&
         solBalUi < 0.002 && (
           <div className="flex shrink-0 flex-col gap-1.5 border-y bg-amber-500/10 px-3 py-2">
@@ -874,13 +876,13 @@ export default function DayGamePanel({
           </div>
         )}
 
+      {/* Always surface hold requirement before Lock — never gated behind Low SOL. */}
       {authenticated &&
         wallet &&
         shitBalUi != null &&
-        shitBalUi < (status?.minBalance ?? DEFAULT_MIN_BAL) &&
-        !(solBalUi != null && solBalUi < 0.002) && (
-          <div className="flex shrink-0 flex-col gap-1.5 border-y bg-neon/5 px-3 py-2">
-            <p className="text-[11px] text-zinc-200 leading-snug">
+        shitBalUi < (status?.minBalance ?? DEFAULT_MIN_BAL) && (
+          <div className="relative z-20 flex shrink-0 flex-col gap-1.5 border-y border-neon/35 bg-[#0a0a0f] px-3 py-2 shadow-[0_0_0_1px_rgba(57,255,20,0.12)]">
+            <p className="text-[11px] text-[#fff8e7] leading-snug">
               Need {(status?.minBalance ?? DEFAULT_MIN_BAL).toLocaleString()} ${SHIT_SYMBOL} held to play (have{" "}
               {fmt(shitBalUi)}).
             </p>
@@ -1052,7 +1054,7 @@ export default function DayGamePanel({
 
       {/* Lock HUD — opaque bar, neon top edge, no card bleed-through */}
       <div
-        className={`shrink-0 space-y-2 border-t-2 px-3 pb-2.5 pt-2.5 ${
+        className={`relative z-20 shrink-0 space-y-2 border-t-2 px-3 pb-2.5 pt-2.5 ${
           justPlayed
             ? "border-neon bg-neon/10 lock-flash"
             : "border-neon bg-[#0a0a0f]"
@@ -1118,13 +1120,18 @@ export default function DayGamePanel({
         )}
 
         {(err || msg || phase) && (
-          <p
-            className={`text-center text-[11px] font-medium ${
-              err ? "text-red-400" : msg ? "text-neon" : "text-zinc-400"
+          <div
+            className={`relative z-30 rounded-md border px-2.5 py-2 text-center text-[11px] font-medium leading-snug shadow-[0_8px_24px_rgba(0,0,0,0.65)] ${
+              err
+                ? "border-red-400/55 bg-[#1a0808] text-red-200"
+                : msg
+                  ? "border-neon/45 bg-[#07140a] text-neon"
+                  : "border-zinc-600/60 bg-[#0a0a0f] text-zinc-300"
             }`}
+            role={err ? "alert" : "status"}
           >
             {err || msg || phase}
-          </p>
+          </div>
         )}
 
         {justPlayed && !err && !busy && (

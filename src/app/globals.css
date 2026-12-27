@@ -169,6 +169,14 @@ textarea,
   top: auto;
   width: min(17.5rem, calc(100vw - 1rem));
 }
+/* /play Lock HUD owns the bottom on mobile — keep claim toasts under the header */
+.claim-toast-wrap.claim-toast-wrap--play {
+  top: calc(var(--header-h, 5.75rem) + 0.4rem + env(safe-area-inset-top, 0px));
+  bottom: auto;
+  left: 0.5rem;
+  right: auto;
+  width: min(17.5rem, calc(100vw - 1rem));
+}
 /* Hidden while mobile nav menu is open (hamburger covers Stickers etc.) */
 html[data-mobile-menu="open"] .claim-toast-wrap,
 html[data-mobile-menu="open"] .signup-glitch-toast {
@@ -177,7 +185,8 @@ html[data-mobile-menu="open"] .signup-glitch-toast {
   visibility: hidden;
 }
 @media (min-width: 640px) {
-  .claim-toast-wrap {
+  .claim-toast-wrap,
+  .claim-toast-wrap.claim-toast-wrap--play {
     top: max(4.25rem, calc(env(safe-area-inset-top) + 3.25rem));
     right: 1rem;
     left: auto;
