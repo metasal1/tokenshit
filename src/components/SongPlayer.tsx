@@ -225,6 +225,11 @@ export function SongPlayerProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Keep unlock listeners in sync when mute-all (or other shells) write MUTE_KEY.
+  useEffect(() => {
+    if (muted) removeUnlockRef.current?.();
+  }, [muted]);
+
   const setVolume = useCallback((v: number) => {
     const next = Math.min(1, Math.max(0, v));
     writeVolume(next);
@@ -254,12 +259,21 @@ export function SongPlayerProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function useSongPlayer(): SongPlayerCtx {
+export function useSongPlayer(): SongPlayerCtx {
   const ctx = useContext(Ctx);
   if (!ctx) {
     throw new Error("SongPlayerControl must be used within SongPlayerProvider");
   }
   return ctx;
+}
+
+/** Persist song mute without needing the React control tree (e.g. mute-all). */
+export function setSongMuted(next: boolean) {
+  writeMuted(next);
+}
+
+export function isSongMuted(): boolean {
+  return readMuted();
 }
 
 function EqBars({ active }: { active: boolean }) {
@@ -284,36 +298,82 @@ export function SongPlayerControl({
 }) {
   const { playing, muted, togglePlay, toggleMute } = useSongPlayer();
 
-  // Mobile top bar: single TOKENSHIT FM radio pill (SFX mute lives in hamburger).
+  // Mobile top bar: TOKENSHIT FM pill with play/pause + explicit song mute.
   if (compact) {
     return (
-      <button
-        type="button"
+      <div
         data-song-player
-        onClick={togglePlay}
-        aria-label={playing ? "Pause TokenShit FM" : "Play TokenShit FM"}
-        title={playing ? "Pause TOKENSHIT FM" : "Play TOKENSHIT FM"}
-        className={`inline-flex h-8 max-w-[7.5rem] items-center gap-1 rounded-full border border-zinc-700/80 bg-zinc-950/90 pl-1.5 pr-2 shadow-[0_0_0_1px_rgba(57,255,20,0.08)] backdrop-blur-md active:scale-95 transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neon ${
-          playing ? "border-neon/40 text-neon shadow-[0_0_12px_rgba(57,255,20,0.18)]" : "text-neon"
+        className={`inline-flex h-8 max-w-[9.5rem] items-center gap-0.5 rounded-full border border-zinc-700/80 bg-zinc-950/90 pl-1.5 pr-0.5 shadow-[0_0_0_1px_rgba(57,255,20,0.08)] backdrop-blur-md ${
+          playing
+            ? "border-neon/40 text-neon shadow-[0_0_12px_rgba(57,255,20,0.18)]"
+            : "text-neon"
         }`}
+        role="group"
+        aria-label="TokenShit FM"
       >
         <EqBars active={playing && !muted} />
-        {playing ? (
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden className="shrink-0">
-            <rect x="5" y="4" width="5" height="16" rx="1" />
-            <rect x="14" y="4" width="5" height="16" rx="1" />
-          </svg>
-        ) : (
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden className="shrink-0">
-            <path d="M7 4.5v15l13-7.5L7 4.5z" />
-          </svg>
-        )}
-        {playing ? (
-          <span className="truncate font-orbitron text-[8px] uppercase tracking-[0.12em] text-amber-300/90">
-            FM
-          </span>
-        ) : null}
-      </button>
+        <button
+          type="button"
+          onClick={togglePlay}
+          aria-label={playing ? "Pause TokenShit FM" : "Play TokenShit FM"}
+          title={playing ? "Pause TOKENSHIT FM" : "Play TOKENSHIT FM"}
+          className="inline-flex h-7 items-center gap-0.5 rounded-full px-1 text-neon active:scale-95 transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neon"
+        >
+          {playing ? (
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden className="shrink-0">
+              <rect x="5" y="4" width="5" height="16" rx="1" />
+              <rect x="14" y="4" width="5" height="16" rx="1" />
+            </svg>
+          ) : (
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden className="shrink-0">
+              <path d="M7 4.5v15l13-7.5L7 4.5z" />
+            </svg>
+          )}
+          {playing ? (
+            <span className="truncate font-orbitron text-[8px] uppercase tracking-[0.12em] text-amber-300/90">
+              FM
+            </span>
+          ) : null}
+        </button>
+        <button
+          type="button"
+          onClick={toggleMute}
+          aria-label={muted ? "Unmute TokenShit FM" : "Mute TokenShit FM"}
+          title={muted ? "Unmute song" : "Mute song"}
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:text-amber-300 hover:bg-amber-500/10 active:scale-95 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-amber-400"
+        >
+          {muted ? (
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden
+            >
+              <path d="M11 5L6 9H3v6h3l5 4V5z" />
+              <path d="M22 9l-6 6M16 9l6 6" />
+            </svg>
+          ) : (
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden
+            >
+              <path d="M11 5L6 9H3v6h3l5 4V5z" />
+              <path d="M15.5 8.5a4.5 4.5 0 0 1 0 7" />
+              <path d="M18.5 5.5a8 8 0 0 1 0 13" />
+            </svg>
+          )}
+        </button>
+      </div>
     );
   }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { sfx } from "@/lib/sfx";
 import { SHIT_SYMBOL } from "@/lib/shit-token";
 import { EmojiIcon } from "@/components/EmojiIcon";
@@ -157,6 +158,10 @@ const FALLBACK_AVATAR =
  * First visit: last 10 claims. Then polls /api/claim/recent + tokenshit:claim.
  */
 export default function ClaimGlitchToast() {
+  const pathname = usePathname();
+  // On /play the Lock HUD owns the bottom — park toasts under the header on mobile.
+  const playSurface =
+    pathname === "/play" || (pathname?.startsWith("/play/") ?? false);
   const [evt, setEvt] = useState<ClaimToastEvent | null>(null);
   const [visible, setVisible] = useState(false);
   const [progress, setProgress] = useState(100);
@@ -324,9 +329,13 @@ export default function ClaimGlitchToast() {
   return (
     <div
       className={`claim-toast-wrap fixed z-[150] pointer-events-none transition-all duration-200 ${
+        playSurface ? "claim-toast-wrap--play" : ""
+      } ${
         visible
           ? "opacity-100 translate-y-0"
-          : "opacity-0 translate-y-2 sm:-translate-y-2 sm:translate-y-0"
+          : playSurface
+            ? "opacity-0 -translate-y-2"
+            : "opacity-0 translate-y-2 sm:-translate-y-2 sm:translate-y-0"
       }`}
       role="status"
       aria-live="polite"

@@ -1,28 +1,51 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { isMuted, toggleMuted } from "@/lib/sfx";
+import { useCallback, useSyncExternalStore } from "react";
+import { isMuted as isSfxMuted, setMuted as setSfxMuted } from "@/lib/sfx";
+import { setSongMuted, useSongPlayer } from "@/components/SongPlayer";
 
-/** Header mute toggle for vote SFX */
+function subscribeSfx(onChange: () => void) {
+  window.addEventListener("tokenshit:sfx-toggle", onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener("tokenshit:sfx-toggle", onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+/**
+ * Mute-all control for the header / hamburger menu.
+ * Toggles vote SFX (`tokenshit_sfx_muted`) AND the TokenShit FM song
+ * (`tokenshit_song_muted`) together so mobile users can silence the track
+ * that survives navigations between /, /play, and /kols.
+ */
 export default function SfxMuteToggle() {
-  const [muted, setMutedState] = useState(false);
+  const { muted: songMuted } = useSongPlayer();
+  const sfxMuted = useSyncExternalStore(
+    subscribeSfx,
+    isSfxMuted,
+    () => false
+  );
 
-  useEffect(() => {
-    setMutedState(isMuted());
-    const onToggle = () => setMutedState(isMuted());
-    window.addEventListener("tokenshit:sfx-toggle", onToggle);
-    return () => window.removeEventListener("tokenshit:sfx-toggle", onToggle);
-  }, []);
+  const allMuted = songMuted && sfxMuted;
+
+  const onClick = useCallback(() => {
+    const next = !allMuted;
+    setSfxMuted(next);
+    setSongMuted(next);
+  }, [allMuted]);
 
   return (
     <button
       type="button"
-      onClick={() => setMutedState(toggleMuted())}
-      title={muted ? "Unmute vote sounds" : "Mute vote sounds"}
-      aria-label={muted ? "Unmute" : "Mute"}
+      onClick={onClick}
+      title={allMuted ? "Unmute all audio" : "Mute all audio"}
+      aria-label={allMuted ? "Unmute all audio" : "Mute all audio"}
       className="inline-flex items-center justify-center h-8 w-8 rounded-md border border-zinc-700 text-zinc-400 hover:border-neon hover:text-neon transition-colors text-sm"
     >
-      <span className="emoji" aria-hidden>{muted ? "🔇" : "🔊"}</span>
+      <span className="emoji" aria-hidden>
+        {allMuted ? "🔇" : "🔊"}
+      </span>
     </button>
   );
 }
