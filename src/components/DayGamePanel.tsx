@@ -700,17 +700,17 @@ export default function DayGamePanel({
 
   return (
     <div
-      className="flex h-full min-h-0 flex-col"
+      className="flex min-h-0 flex-col md:h-full md:overflow-hidden"
       onPointerDown={() => sfx.unlock()}
     >
       {/* HUD — no card chrome */}
       <div className="shrink-0">
-        <div className="flex items-end justify-between gap-3 px-3 py-2">
+        <div className="flex items-end justify-between gap-2 px-3 py-1 md:gap-3 md:py-2">
           <div>
-            <div className="font-orbitron text-[9px] uppercase tracking-[0.18em] text-zinc-500">
+            <div className="font-orbitron text-[8px] uppercase tracking-[0.18em] text-zinc-500 md:text-[9px]">
               Prize this hour
             </div>
-            <div className="font-led text-[1.65rem] font-black tabular-nums leading-none text-neon tracking-tight">
+            <div className="font-led text-[1.25rem] font-black tabular-nums leading-none text-neon tracking-tight md:text-[1.65rem]">
               {fmt(
                 status?.prize?.total ??
                   (hitPot + shitPot || DEFAULT_HOUR_PRIZE)
@@ -718,11 +718,11 @@ export default function DayGamePanel({
             </div>
           </div>
           <div className="text-right">
-            <div className="font-orbitron text-[9px] uppercase tracking-wider text-zinc-500">
+            <div className="font-orbitron text-[8px] uppercase tracking-wider text-zinc-500 md:text-[9px]">
               {urgent ? "Closing" : "Closes"}
             </div>
             <div
-              className={`font-led text-[1.65rem] font-black tabular-nums leading-none tracking-tight ${
+              className={`font-led text-[1.25rem] font-black tabular-nums leading-none tracking-tight md:text-[1.65rem] ${
                 urgent ? "text-amber-300" : "text-white"
               }`}
             >
@@ -753,7 +753,7 @@ export default function DayGamePanel({
 
         {/* one-line leaders */}
         {(L?.hitting || L?.shitting) && (
-          <div className="flex items-center gap-2 border-t border-white/5 px-3 py-1.5">
+          <div className="flex items-center gap-2 border-t border-white/5 px-3 py-0.5 md:py-1.5">
             {L?.hitting && (
               <button
                 type="button"
@@ -808,7 +808,7 @@ export default function DayGamePanel({
         )}
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-transparent px-3 py-1.5 font-mono text-[11px] text-zinc-400">
+      <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 bg-transparent px-3 py-0.5 font-mono text-[10px] text-zinc-400 md:gap-x-3 md:gap-y-1 md:py-1.5 md:text-[11px]">
         <span>
           <b className="text-neon">{status?.stats?.players ?? 0}</b> playing
         </span>
@@ -881,7 +881,7 @@ export default function DayGamePanel({
         wallet &&
         shitBalUi != null &&
         shitBalUi < (status?.minBalance ?? DEFAULT_MIN_BAL) && (
-          <div className="relative z-20 flex shrink-0 flex-col gap-1.5 border-y border-neon/35 bg-[#0a0a0f] px-3 py-2 shadow-[0_0_0_1px_rgba(57,255,20,0.12)]">
+          <div className="relative z-20 flex shrink-0 flex-col gap-1 border-y border-neon/35 bg-[#0a0a0f] px-3 py-1.5 shadow-[0_0_0_1px_rgba(57,255,20,0.12)] md:gap-1.5 md:py-2">
             <p className="text-[11px] text-[#fff8e7] leading-snug">
               Need {(status?.minBalance ?? DEFAULT_MIN_BAL).toLocaleString()} ${SHIT_SYMBOL} held to play (have{" "}
               {fmt(shitBalUi)}).
@@ -889,13 +889,13 @@ export default function DayGamePanel({
             <div className="flex gap-2">
               <Link
                 href="/claim"
-                className="flex-1 rounded-lg border border-neon/40 py-2 text-center text-[11px] font-bold text-neon"
+                className="flex-1 rounded-lg border border-neon/40 py-1.5 text-center text-[11px] font-bold text-neon md:py-2"
               >
                 Claim free
               </Link>
               <Link
                 href="/swap"
-                className="flex-1 rounded-lg bg-neon py-2 text-center text-[11px] font-bold text-black"
+                className="flex-1 rounded-lg bg-neon py-1.5 text-center text-[11px] font-bold text-black md:py-2"
               >
                 Buy
               </Link>
@@ -904,12 +904,12 @@ export default function DayGamePanel({
         )}
 
       {/* Side pills */}
-      <div className="shrink-0 px-3 py-2">
-        <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-zinc-950 p-1">
+      <div className="shrink-0 px-3 py-1 md:py-2">
+        <div className="grid grid-cols-2 gap-1 rounded-2xl bg-zinc-950 p-0.5 md:gap-1.5 md:p-1">
           <button
             type="button"
             onClick={() => setSideSafe("hit")}
-            className={`cursor-hit flex min-h-11 items-center justify-center gap-1.5 rounded-xl font-orbitron text-sm font-black ${
+            className={`cursor-hit flex min-h-8 items-center justify-center gap-1 rounded-xl font-orbitron text-xs font-black md:min-h-11 md:gap-1.5 md:text-sm ${
               side === "hit"
                 ? "bg-neon text-black shadow-[0_0_20px_rgba(57,255,20,0.35)]"
                 : "text-zinc-500"
@@ -920,7 +920,7 @@ export default function DayGamePanel({
           <button
             type="button"
             onClick={() => setSideSafe("shit")}
-            className={`cursor-shit flex min-h-11 items-center justify-center gap-1.5 rounded-xl font-orbitron text-sm font-black ${
+            className={`cursor-shit flex min-h-8 items-center justify-center gap-1 rounded-xl font-orbitron text-xs font-black md:min-h-11 md:gap-1.5 md:text-sm ${
               side === "shit"
                 ? "bg-red-500 text-white shadow-[0_0_20px_rgba(239,68,68,0.35)]"
                 : "text-zinc-500"
@@ -932,28 +932,37 @@ export default function DayGamePanel({
       </div>
 
       {/* Bags */}
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex shrink-0 items-center gap-2 px-3 pt-2">
+      <div className="flex flex-col md:min-h-0 md:flex-1 md:overflow-hidden">
+        <div className="flex shrink-0 flex-col gap-1 px-3 pt-1 md:gap-2 md:pt-2">
+          <div className="flex items-center gap-2">
+            <h2 className="shrink-0 font-orbitron text-[9px] font-bold uppercase tracking-[0.14em] text-neon md:text-[11px] md:tracking-[0.16em]">
+              Pick your token
+              <span className="text-zinc-500"> · </span>
+              <span className="tabular-nums text-[#fff8e7]">
+                {bags.length} bags
+              </span>
+            </h2>
+            {myTotal > 0 && (
+              <span className="shrink-0 rounded-full bg-neon/15 px-2 py-0.5 font-mono text-[10px] font-bold text-neon">
+                you ×{myTotal}
+              </span>
+            )}
+          </div>
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search…"
-            className="min-h-10 w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 text-base text-white placeholder:text-zinc-600 focus:border-neon/40 focus:outline-none"
+            className="min-h-8 w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 text-base text-white placeholder:text-zinc-600 focus:border-neon/40 focus:outline-none md:min-h-10"
             enterKeyHint="search"
           />
-          {myTotal > 0 && (
-            <span className="shrink-0 rounded-full bg-neon/15 px-2 py-1 font-mono text-[10px] font-bold text-neon">
-              you ×{myTotal}
-            </span>
-          )}
         </div>
 
         <div
-          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-2 pb-6 ${
+          className={`min-h-[22rem] px-3 py-1 pb-28 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain md:py-2 md:pb-6 ${
             side === "hit" ? "cursor-hit" : "cursor-shit"
           }`}
         >
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
+          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5 md:gap-2 lg:grid-cols-6 xl:grid-cols-8">
             {bags.map((m) => {
               const inCart = cart.some((c) => c.assetId === m.assetId);
               const on =
@@ -977,7 +986,7 @@ export default function DayGamePanel({
                       ? "Already locked this hour"
                       : "Tap to add · double-tap to lock"
                   }
-                  className={`relative flex min-h-[5.5rem] flex-col items-center gap-0.5 rounded-2xl border p-2 transition active:scale-[0.97] disabled:opacity-55 ${
+                  className={`relative flex min-h-[4.5rem] flex-col items-center gap-0.5 rounded-2xl border p-1.5 transition active:scale-[0.97] disabled:opacity-55 md:min-h-[5.5rem] md:p-2 ${
                     playedAny
                       ? "border-neon/35 bg-neon/5"
                       : on
@@ -995,11 +1004,11 @@ export default function DayGamePanel({
                     size={40}
                     href={null}
                   />
-                  <span className="w-full truncate text-center text-[11px] font-bold text-zinc-100">
+                  <span className="w-full truncate text-center text-[10px] font-bold text-zinc-100 md:text-[11px]">
                     {m.symbol || m.name}
                   </span>
                   <span
-                    className={`font-mono text-[13px] font-black tabular-nums leading-none ${
+                    className={`font-mono text-[12px] font-black tabular-nums leading-none md:text-[13px] ${
                       !pctKnown
                         ? "text-zinc-500"
                         : pctUp
@@ -1009,11 +1018,11 @@ export default function DayGamePanel({
                   >
                     {fmtPct(pct)}
                   </span>
-                  <span className="font-mono text-[9px] tabular-nums text-zinc-500">
+                  <span className="hidden font-mono text-[9px] tabular-nums text-zinc-500 md:inline">
                     ${fmtPrice(m.price)}
                   </span>
                   {(m.hitPlays || m.shitPlays) ? (
-                    <span className="font-mono text-[8px] tabular-nums text-zinc-600">
+                    <span className="hidden font-mono text-[8px] tabular-nums text-zinc-600 md:inline">
                       <span className="text-green-500/80">{m.hitPlays || 0}↑</span>
                       {" "}
                       <span className="text-red-400/80">{m.shitPlays || 0}↓</span>
@@ -1054,7 +1063,7 @@ export default function DayGamePanel({
 
       {/* Lock HUD — opaque bar, neon top edge, no card bleed-through */}
       <div
-        className={`relative z-20 shrink-0 space-y-2 border-t-2 px-3 pb-2.5 pt-2.5 ${
+        className={`sticky bottom-[var(--dock-h,3.5rem)] z-20 shrink-0 space-y-1.5 border-t-2 px-3 pb-1.5 pt-1.5 md:relative md:bottom-auto md:space-y-2 md:pb-2.5 md:pt-2.5 ${
           justPlayed
             ? "border-neon bg-neon/10 lock-flash"
             : "border-neon bg-[#0a0a0f]"
@@ -1114,14 +1123,14 @@ export default function DayGamePanel({
             </div>
           </div>
         ) : (
-          <p className="text-center text-xs text-zinc-500">
+          <p className="text-center text-[11px] text-zinc-500 md:text-xs">
             Tap bag to cart · double-tap to lock · 1 UP + 1 DOWN
           </p>
         )}
 
         {(err || msg || phase) && (
           <div
-            className={`relative z-30 rounded-md border px-2.5 py-2 text-center text-[11px] font-medium leading-snug shadow-[0_8px_24px_rgba(0,0,0,0.65)] ${
+            className={`relative z-30 rounded-md border px-2.5 py-1.5 text-center text-[11px] font-medium leading-snug shadow-[0_8px_24px_rgba(0,0,0,0.65)] md:py-2 ${
               err
                 ? "border-red-400/55 bg-[#1a0808] text-red-200"
                 : msg
@@ -1207,7 +1216,7 @@ export default function DayGamePanel({
             (authenticated && cart.length === 0)
           }
           onClick={() => void play()}
-          className={`flex min-h-[3.25rem] w-full items-center justify-center gap-2 rounded-none font-orbitron text-sm font-black uppercase tracking-wide transition active:scale-[0.99] disabled:opacity-40 ${
+          className={`flex min-h-[2.75rem] w-full items-center justify-center gap-2 rounded-none font-orbitron text-xs font-black uppercase tracking-wide transition active:scale-[0.99] disabled:opacity-40 md:min-h-[3.25rem] md:text-sm ${
             side === "hit"
               ? "cursor-hit bg-neon text-black shadow-[0_0_28px_rgba(57,255,20,0.35)]"
               : "cursor-shit bg-red-500 text-white shadow-[0_0_28px_rgba(239,68,68,0.35)]"
@@ -1221,7 +1230,7 @@ export default function DayGamePanel({
           {cta}
         </button>
 
-        <p className="text-center font-mono text-[9px] text-zinc-600">
+        <p className="hidden text-center font-mono text-[9px] text-zinc-600 md:block">
           FREE · correct picks split{" "}
           {fmt(status?.prize?.total ?? DEFAULT_HOUR_PRIZE)} ${SHIT_SYMBOL}/hr
           {(status?.prize?.jackpot || 0) > 0
