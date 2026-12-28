@@ -86,12 +86,17 @@ export async function POST(request: NextRequest) {
   try {
     const sp = request.nextUrl.searchParams;
     let action = sp.get("action") || "hourly";
-    let day = sp.get("day") || sp.get("hour") || "";
+    let day = sp.get("day") || sp.get("hour") || sp.get("round") || "";
+    let split = sp.get("split") === "1" || sp.get("split") === "true";
     try {
       const body = await request.json();
       if (body?.action) action = String(body.action);
       if (body?.day) day = String(body.day);
       if (body?.hour) day = String(body.hour);
+      if (body?.round) day = String(body.round);
+      if (body?.split === true || body?.split === 1 || body?.split === "1") {
+        split = true;
+      }
     } catch {
       /* no body */
     }
@@ -131,9 +136,37 @@ export async function POST(request: NextRequest) {
     }
     if (action === "settle" || action === "retry") {
       const force = action === "retry" || sp.get("force") === "1";
+      // Unpaid null-sig retries skip re-rank; empty-pot force retries still need close snaps
       await snapshotPrices(day, "close");
-      const result = await settleDay(day, { force });
-      if (result.ok && result.result && !result.result.already) {
+      const result = await settleDay(day, {
+        force,
+        split,
+        retryPayout: action === "retry",
+      });
+      if (result.ok && result.result?.retried) {
+        const r = result.result as {
+          paidTotal?: number;
+          firstSig?: string;
+          split?: boolean;
+        };
+        try {
+          await sendTelegramMessage(
+            [
+              `<b>PAYOUT RETRY</b> · ${escapeHtml(day)}`,
+              `paid <b>${Number(r.paidTotal || 0).toLocaleString()}</b> $TOKENSHIT` +
+                (r.split ? " (split)" : " (capped ≤1M)"),
+              r.firstSig
+                ? `<a href="https://solscan.io/tx/${escapeHtml(r.firstSig)}">payout tx</a>`
+                : "",
+              `<a href="https://tokenshit.com/winners">Winners</a>`,
+            ]
+              .filter(Boolean)
+              .join("\n")
+          );
+        } catch {
+          /* ignore */
+        }
+      } else if (result.ok && result.result && !result.result.already) {
         const r = result.result as {
           hitBag?: { assetId: string; pct: number };
           shitBag?: { assetId: string; pct: number };

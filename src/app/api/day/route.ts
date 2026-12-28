@@ -1,6 +1,7 @@
 import { type NextRequest } from "next/server";
 import {
   DAY_GAME_ENABLED,
+  DAY_GAME_MAX_PRIZE,
   DAY_HOUSE_FEE_BPS,
   DAY_STAKE_AMOUNT,
   FREE_PLAY,
@@ -434,6 +435,7 @@ async function buildDayGet(
       minBalance: PLAY_MIN_BALANCE,
       requireFollow: PLAY_REQUIRE_FOLLOW,
       prize: prizePool,
+      maxPrize: DAY_GAME_MAX_PRIZE,
       streak: {
         hours: streakHours,
         need: PLAY_STREAK_HOURS,

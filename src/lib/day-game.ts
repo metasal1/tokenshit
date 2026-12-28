@@ -7,6 +7,23 @@ import { tursoExecute } from "@/lib/turso";
 import { PLAY_POT_ADDRESS } from "@/lib/shit-token";
 import { rpc } from "@/lib/treasury";
 import { repairLogoUrl } from "@/lib/token-logos";
+import {
+  DAY_GAME_MAX_PRIZE,
+  capDayGamePrize,
+  isUnpaidWinnerPayout,
+  normalizePrizePool,
+  resolveRetryPayoutAmount,
+  roundHasUnpaidPayout,
+} from "@/lib/day-game-prize";
+
+export {
+  DAY_GAME_MAX_PRIZE,
+  capDayGamePrize,
+  isUnpaidWinnerPayout,
+  normalizePrizePool,
+  resolveRetryPayoutAmount,
+  roundHasUnpaidPayout,
+} from "@/lib/day-game-prize";
 
 /** Legacy stake amount — free play uses 0 */
 export const DAY_STAKE_AMOUNT = 0;
@@ -25,6 +42,8 @@ export const PLAY_WIN_WINDOW = 3;
 export const PLAY_MIN_BALANCE = Number(process.env.PLAY_MIN_BALANCE || 2_000);
 /** Base prize each hour from SHTy; jackpot rolls on top if no winners */
 export const HOUR_PRIZE = Number(process.env.PLAY_HOUR_PRIZE || 30_000);
+/** @deprecated use DAY_GAME_MAX_PRIZE — alias kept for callers */
+export const MAX_ROUND_PRIZE = DAY_GAME_MAX_PRIZE;
 export const PLAY_REQUIRE_FOLLOW = process.env.PLAY_REQUIRE_FOLLOW !== "0";
 /** Consecutive UTC hours of Play. Win that hour → extra SHTy bonus. */
 export const PLAY_STREAK_HOURS = 5;
@@ -244,7 +263,9 @@ export async function ensureDayGameSchema() {
       shit_sig TEXT,
       hit_fee_sig TEXT,
       shit_fee_sig TEXT,
-      meta TEXT
+      meta TEXT,
+      payout_error TEXT,
+      payout_error_at TEXT
     )`,
       []
     );
@@ -290,6 +311,13 @@ export async function ensureDayGameSchema() {
     )`,
       []
     );
+    // Soft migrations — ignore "duplicate column" on existing DBs
+    for (const sql of [
+      `ALTER TABLE day_rounds ADD COLUMN payout_error TEXT`,
+      `ALTER TABLE day_rounds ADD COLUMN payout_error_at TEXT`,
+    ]) {
+      await tursoExecute(sql, []).catch(() => {});
+    }
     dayGameSchemaReady = true;
   })().finally(() => {
     if (!dayGameSchemaReady) dayGameSchemaPromise = null;
@@ -326,11 +354,13 @@ export function parseRoundMeta(raw: string | null | undefined): RoundMeta {
   }
 }
 
-/** Prize this hour = base 10k + jackpot rolled from prior empty hours */
+/** Prize this hour = base + jackpot rolled from prior empty hours (capped at 1M). */
 export async function getHourPrizePool(utcDay: string): Promise<{
   base: number;
   jackpot: number;
   total: number;
+  capped?: boolean;
+  uncappedTotal?: number;
 }> {
   await ensureRound(utcDay);
   const r = await tursoExecute(
@@ -342,7 +372,14 @@ export async function getHourPrizePool(utcDay: string): Promise<{
   );
   const jackpot = Math.max(0, Math.floor(Number(meta.jackpot || 0)));
   const base = FREE_PLAY ? HOUR_PRIZE : 0;
-  return { base, jackpot, total: base + jackpot };
+  const pool = normalizePrizePool(base, jackpot, DAY_GAME_MAX_PRIZE);
+  return {
+    base: pool.base,
+    jackpot: pool.jackpot,
+    total: pool.total,
+    capped: pool.capped,
+    uncappedTotal: pool.uncappedTotal,
+  };
 }
 
 export async function setHourJackpot(
@@ -358,11 +395,20 @@ export async function setHourJackpot(
   const meta = parseRoundMeta(
     r.rows[0]?.[0] != null ? String(r.rows[0][0]) : null
   );
+  // Cap stored jackpot so next hour's base+jackpot cannot exceed DAY_GAME_MAX_PRIZE
+  const base = FREE_PLAY ? HOUR_PRIZE : 0;
+  const pool = normalizePrizePool(
+    base,
+    Math.max(0, Math.floor(Number(jackpot) || 0)),
+    DAY_GAME_MAX_PRIZE
+  );
   const next = {
     ...meta,
     ...extra,
     freePlay: true,
-    jackpot: Math.max(0, Math.floor(jackpot)),
+    jackpot: pool.jackpot,
+    jackpotUncapped: pool.uncappedTotal - pool.base,
+    jackpotCapped: pool.capped,
   };
   await tursoExecute(`UPDATE day_rounds SET meta = ? WHERE utc_day = ?`, [
     JSON.stringify(next),
@@ -585,7 +631,8 @@ export async function getRound(utcDay: string) {
     `SELECT utc_day, status, hit_pot, shit_pot, open_snap_at, close_snap_at,
             settled_at, hit_asset_id, shit_asset_id, hit_pct, shit_pct,
             hit_winner, shit_winner, hit_prize, shit_prize, hit_fee, shit_fee,
-            hit_sig, shit_sig, hit_fee_sig, shit_fee_sig, meta
+            hit_sig, shit_sig, hit_fee_sig, shit_fee_sig, meta,
+            payout_error, payout_error_at
      FROM day_rounds WHERE utc_day = ?`,
     [utcDay]
   );
@@ -614,7 +661,41 @@ export async function getRound(utcDay: string) {
     hitFeeSig: row[19] ? String(row[19]) : null,
     shitFeeSig: row[20] ? String(row[20]) : null,
     meta: row[21] ? String(row[21]) : null,
+    payoutError: row[22] ? String(row[22]) : null,
+    payoutErrorAt: row[23] ? String(row[23]) : null,
   };
+}
+
+async function persistPayoutError(
+  utcDay: string,
+  details: Record<string, unknown>
+): Promise<void> {
+  const reason = JSON.stringify(details).slice(0, 4000);
+  console.error("[day-game] payout failed", { utcDay, ...details });
+  try {
+    const r = await tursoExecute(
+      `SELECT meta FROM day_rounds WHERE utc_day = ? LIMIT 1`,
+      [utcDay]
+    );
+    const meta = parseRoundMeta(
+      r.rows[0]?.[0] != null ? String(r.rows[0][0]) : null
+    );
+    const next = {
+      ...meta,
+      payoutError: details,
+      payoutErrorAt: new Date().toISOString(),
+    };
+    await tursoExecute(
+      `UPDATE day_rounds SET meta = ?, payout_error = ?, payout_error_at = datetime('now')
+       WHERE utc_day = ?`,
+      [JSON.stringify(next), reason, utcDay]
+    );
+  } catch (e) {
+    console.error("[day-game] failed to persist payout_error", {
+      utcDay,
+      error: e instanceof Error ? e.message : String(e),
+    });
+  }
 }
 
 export async function listStakes(utcDay: string, side?: DaySide) {
@@ -666,6 +747,9 @@ export type PastWinner = {
   fee: number;
   pot: number;
   sig: string | null;
+  /** Settled with winner+prize but no payout signature */
+  unpaid: boolean;
+  payoutError?: string | null;
   vrf: import("@/lib/day-vrf-links").VrfRecord | null;
   vrfLink: import("@/lib/day-vrf-links").VrfLink | null;
 };
@@ -680,12 +764,12 @@ export async function listPastWinners(
   const isHit = side === "hit";
   const r = await tursoExecute(
     isHit
-      ? `SELECT utc_day, settled_at, hit_asset_id, hit_pct, hit_winner, hit_prize, hit_fee, hit_pot, hit_sig, meta
+      ? `SELECT utc_day, settled_at, hit_asset_id, hit_pct, hit_winner, hit_prize, hit_fee, hit_pot, hit_sig, meta, payout_error
          FROM day_rounds
          WHERE status = 'settled' AND hit_asset_id IS NOT NULL
          ORDER BY utc_day DESC
          LIMIT ${lim}`
-      : `SELECT utc_day, settled_at, shit_asset_id, shit_pct, shit_winner, shit_prize, shit_fee, shit_pot, shit_sig, meta
+      : `SELECT utc_day, settled_at, shit_asset_id, shit_pct, shit_winner, shit_prize, shit_fee, shit_pot, shit_sig, meta, payout_error
          FROM day_rounds
          WHERE status = 'settled' AND shit_asset_id IS NOT NULL
          ORDER BY utc_day DESC
@@ -774,6 +858,20 @@ export async function listPastWinners(
             })
             .filter((w) => w.wallet);
         }
+        // Free-play stores a shared `winners` array — surface it when side lists missing
+        if (!winnersList?.length && Array.isArray(meta2.winners)) {
+          winnersList = meta2.winners
+            .map((x) => {
+              const o = x as Record<string, unknown>;
+              return {
+                wallet: String(o.wallet || ""),
+                tickets: Number(o.tickets || 0),
+                amount: Number(o.amount || 0),
+                sig: o.sig != null ? String(o.sig) : null,
+              };
+            })
+            .filter((w) => w.wallet);
+        }
         if (!winnersList?.length && vrf && typeof vrf === "object") {
           const shares = (vrf as { shares?: unknown }).shares;
           if (Array.isArray(shares)) {
@@ -794,6 +892,11 @@ export async function listPastWinners(
     } catch {
       /* */
     }
+    const winner = row[4] ? String(row[4]) : null;
+    const prize = Number(row[5] || 0);
+    const sig = row[8] ? String(row[8]) : null;
+    const unpaid = isUnpaidWinnerPayout({ winner, prize, sig });
+    const payoutErrorCol = row[10] != null ? String(row[10]) : null;
     out.push({
       utcHour: hour,
       hourLabel: formatHourLabel(hour),
@@ -803,12 +906,14 @@ export async function listPastWinners(
       name,
       logo,
       pct: row[3] != null ? Number(row[3]) : null,
-      winner: row[4] ? String(row[4]) : null,
+      winner,
       winners: winnersList,
-      prize: Number(row[5] || 0),
+      prize,
       fee: Number(row[6] || 0),
       pot: Number(row[7] || 0),
-      sig: row[8] ? String(row[8]) : null,
+      sig,
+      unpaid,
+      payoutError: payoutErrorCol,
       vrf,
       vrfLink: vrfPrimaryLink(vrf),
     });
@@ -2041,9 +2146,331 @@ export async function getLiveLeaders(utcHour: string): Promise<{
   };
 }
 
+/**
+ * Pay a settled round that has winner+prize but null payout signature.
+ * Default: cap each winner send at DAY_GAME_MAX_PRIZE.
+ * split=true: pay the full recorded amount in sequential chunks <= TREASURY_MAX_SINGLE.
+ * Targets one round key only — never sweeps historical unpaid rounds.
+ */
+export async function retryUnpaidDayPayout(
+  utcDay: string,
+  opts?: { split?: boolean }
+): Promise<{
+  ok: boolean;
+  error?: string;
+  result?: Record<string, unknown>;
+}> {
+  if (!isValidRoundKey(utcDay)) {
+    return { ok: false, error: "invalid round key" };
+  }
+  await ensureDayGameSchema();
+
+  // Atomic claim: only proceed if still unpaid (null/empty sigs)
+  const claimId = `retry:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`;
+  const claimAt = new Date().toISOString();
+  const before = await getRound(utcDay);
+  if (!before || before.status !== "settled") {
+    return { ok: false, error: "round not settled" };
+  }
+  if (
+    !roundHasUnpaidPayout({
+      hitWinner: before.hitWinner,
+      shitWinner: before.shitWinner,
+      hitPrize: before.hitPrize,
+      shitPrize: before.shitPrize,
+      hitSig: before.hitSig,
+      shitSig: before.shitSig,
+    })
+  ) {
+    return {
+      ok: true,
+      result: {
+        already: true,
+        utcDay,
+        paidOut: !!(before.hitSig || before.shitSig),
+        unpaid: false,
+      },
+    };
+  }
+
+  const meta = parseRoundMeta(before.meta);
+  const existingClaim = meta.payoutClaim as
+    | { id?: string; at?: string }
+    | undefined;
+  if (existingClaim?.at) {
+    const age = Date.now() - Date.parse(String(existingClaim.at));
+    if (Number.isFinite(age) && age >= 0 && age < 5 * 60_000) {
+      return {
+        ok: false,
+        error: `payout retry already in progress (claim ${existingClaim.id || "?"})`,
+      };
+    }
+  }
+
+  const claimedMeta = {
+    ...meta,
+    payoutClaim: { id: claimId, at: claimAt, split: !!opts?.split },
+  };
+  await tursoExecute(
+    `UPDATE day_rounds SET meta = ?
+     WHERE utc_day = ?
+       AND status = 'settled'
+       AND (hit_sig IS NULL OR TRIM(hit_sig) = '')
+       AND (shit_sig IS NULL OR TRIM(shit_sig) = '')`,
+    [JSON.stringify(claimedMeta), utcDay]
+  );
+
+  // Re-read and verify our claim stuck (guards concurrent retries)
+  const locked = await getRound(utcDay);
+  if (!locked) return { ok: false, error: "round disappeared" };
+  if (locked.hitSig || locked.shitSig) {
+    return {
+      ok: true,
+      result: { already: true, utcDay, paidOut: true, race: "sig_appeared" },
+    };
+  }
+  const lockedMeta = parseRoundMeta(locked.meta);
+  const lockedClaim = lockedMeta.payoutClaim as { id?: string } | undefined;
+  if (lockedClaim?.id !== claimId) {
+    return {
+      ok: false,
+      error: "lost payout claim race — another retry holds the lock",
+    };
+  }
+
+  type WinnerRow = {
+    wallet: string;
+    tickets: number;
+    amount: number;
+    sig: string | null;
+    streakBonus?: number;
+    streakSig?: string | null;
+  };
+
+  let winners: WinnerRow[] = [];
+  if (Array.isArray(lockedMeta.winners)) {
+    winners = (lockedMeta.winners as WinnerRow[])
+      .map((w) => ({
+        wallet: String(w?.wallet || "").trim(),
+        tickets: Number(w?.tickets || 0),
+        amount: Math.max(0, Math.floor(Number(w?.amount || 0))),
+        sig: w?.sig != null ? String(w.sig) : null,
+        streakBonus: w?.streakBonus != null ? Number(w.streakBonus) : undefined,
+        streakSig: w?.streakSig != null ? String(w.streakSig) : null,
+      }))
+      .filter((w) => w.wallet && w.amount > 0);
+  }
+
+  // Fallback: single-winner columns when meta.winners missing
+  if (!winners.length) {
+    const hitPrize = Math.max(0, Math.floor(Number(locked.hitPrize || 0)));
+    const shitPrize = Math.max(0, Math.floor(Number(locked.shitPrize || 0)));
+    const hitW = String(locked.hitWinner || "").trim();
+    const shitW = String(locked.shitWinner || "").trim();
+    if (hitW && !hitW.startsWith("SPLIT") && hitW !== "ROLL" && hitPrize > 0) {
+      winners.push({ wallet: hitW, tickets: 1, amount: hitPrize, sig: null });
+    }
+    if (
+      shitW &&
+      !shitW.startsWith("SPLIT") &&
+      shitW !== "ROLL" &&
+      shitPrize > 0 &&
+      shitW !== hitW
+    ) {
+      winners.push({ wallet: shitW, tickets: 1, amount: shitPrize, sig: null });
+    }
+    // SPLIT without meta — cannot safely reconstruct shares
+    if (
+      !winners.length &&
+      ((hitW.startsWith("SPLIT") && hitPrize > 0) ||
+        (shitW.startsWith("SPLIT") && shitPrize > 0))
+    ) {
+      const err = "cannot retry SPLIT payout without meta.winners";
+      await persistPayoutError(utcDay, {
+        phase: "retry",
+        reason: err,
+        claimId,
+      });
+      return { ok: false, error: err };
+    }
+  }
+
+  // Only pay winners still missing a sig
+  const unpaidWinners = winners.filter((w) => !String(w.sig || "").trim());
+  if (!unpaidWinners.length) {
+    return {
+      ok: true,
+      result: { already: true, utcDay, paidOut: true, note: "winners have sigs in meta" },
+    };
+  }
+
+  const { sendShitFromTreasury } = await import("@/lib/treasury");
+  const { maxSinglePayoutWhole } = await import("@/lib/security");
+  const chunkMax = maxSinglePayoutWhole();
+  const treas = await playTreasuryHealth();
+  if (!treas.ok) {
+    const err = `treasury not ready for retry (${treas.code})`;
+    await persistPayoutError(utcDay, {
+      phase: "retry",
+      reason: err,
+      treasury: treas,
+      claimId,
+    });
+    return { ok: false, error: err };
+  }
+
+  let firstSig: string | null = null;
+  const allSigs: string[] = [];
+  let paidTotal = 0;
+  const updatedWinners: WinnerRow[] = [...winners];
+
+  for (const target of unpaidWinners) {
+    const plan = resolveRetryPayoutAmount({
+      recordedAmount: target.amount,
+      split: opts?.split,
+      maxPrize: DAY_GAME_MAX_PRIZE,
+      chunkMax,
+    });
+    if (!plan.chunks.length) continue;
+
+    const sigs: string[] = [];
+    try {
+      for (const chunk of plan.chunks) {
+        const paid = await sendShitFromTreasury(target.wallet, chunk, {
+          memo: `day-retry:${utcDay}${opts?.split ? ":split" : ":cap"}`,
+        });
+        sigs.push(paid.signature);
+        paidTotal += chunk;
+        if (!firstSig) firstSig = paid.signature;
+        allSigs.push(paid.signature);
+      }
+      const idx = updatedWinners.findIndex((w) => w.wallet === target.wallet);
+      if (idx >= 0) {
+        updatedWinners[idx] = {
+          ...updatedWinners[idx]!,
+          amount: plan.payTotal,
+          sig: sigs[0] || null,
+        };
+      }
+      if (plan.capped && target.amount > plan.payTotal) {
+        console.error("[day-game] retry capped over-max prize", {
+          utcDay,
+          winner: target.wallet,
+          recorded: target.amount,
+          paid: plan.payTotal,
+          split: !!opts?.split,
+        });
+      }
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : String(e);
+      await persistPayoutError(utcDay, {
+        phase: "retry",
+        winner: target.wallet,
+        amount: target.amount,
+        payTotal: plan.payTotal,
+        chunks: plan.chunks,
+        split: !!opts?.split,
+        reason,
+        claimId,
+      });
+      return {
+        ok: false,
+        error: reason,
+        result: {
+          utcDay,
+          partialSigs: allSigs,
+          paidTotal,
+          claimId,
+        },
+      };
+    }
+  }
+
+  if (!firstSig) {
+    const err = "retry produced no signatures";
+    await persistPayoutError(utcDay, { phase: "retry", reason: err, claimId });
+    return { ok: false, error: err };
+  }
+
+  const nextMeta = {
+    ...lockedMeta,
+    winners: updatedWinners,
+    payoutClaim: { id: claimId, at: claimAt, doneAt: new Date().toISOString() },
+    payoutRetry: {
+      at: new Date().toISOString(),
+      split: !!opts?.split,
+      paidTotal,
+      sigs: allSigs,
+      capped: unpaidWinners.some(
+        (w) =>
+          resolveRetryPayoutAmount({
+            recordedAmount: w.amount,
+            split: opts?.split,
+          }).capped
+      ),
+      recordedPrize:
+        Number(locked.hitPrize || 0) + Number(locked.shitPrize || 0),
+    },
+    payoutError: null,
+  };
+
+  // Only write sigs if still null (double-pay guard)
+  await tursoExecute(
+    `UPDATE day_rounds SET
+        hit_sig = COALESCE(NULLIF(TRIM(hit_sig), ''), ?),
+        shit_sig = COALESCE(NULLIF(TRIM(shit_sig), ''), ?),
+        meta = ?,
+        payout_error = NULL,
+        payout_error_at = NULL
+     WHERE utc_day = ?
+       AND status = 'settled'
+       AND (hit_sig IS NULL OR TRIM(hit_sig) = '')
+       AND (shit_sig IS NULL OR TRIM(shit_sig) = '')`,
+    [firstSig, firstSig, JSON.stringify(nextMeta), utcDay]
+  );
+
+  const after = await getRound(utcDay);
+  const persistedSig = String(after?.hitSig || after?.shitSig || "").trim();
+  if (!persistedSig) {
+    return {
+      ok: false,
+      error: "failed to persist payout signature (concurrent update)",
+      result: { utcDay, sigs: allSigs, paidTotal },
+    };
+  }
+  if (persistedSig !== firstSig) {
+    return {
+      ok: true,
+      result: {
+        already: true,
+        utcDay,
+        paidOut: true,
+        race: "sig_written_elsewhere",
+        note: "on-chain sends may have completed; verify treasury txs",
+        sigs: allSigs,
+        persistedSig,
+      },
+    };
+  }
+
+  return {
+    ok: true,
+    result: {
+      utcDay,
+      retried: true,
+      split: !!opts?.split,
+      paidTotal,
+      firstSig,
+      sigs: allSigs,
+      winners: updatedWinners,
+      claimId,
+    },
+  };
+}
+
 export async function settleDay(
   utcDay: string,
-  opts?: { force?: boolean }
+  opts?: { force?: boolean; split?: boolean; retryPayout?: boolean }
 ): Promise<{
   ok: boolean;
   error?: string;
@@ -2055,12 +2482,49 @@ export async function settleDay(
   const round = await getRound(utcDay);
   if (!round) return { ok: false, error: "no round" };
   if (round.status === "settled") {
-    // Allow force re-rank only when no prizes left the pot (safe retry)
-    const paidOut =
-      (round.hitPrize && round.hitPrize > 0 && round.hitWinner) ||
-      (round.shitPrize && round.shitPrize > 0 && round.shitWinner);
-    if (!opts?.force || paidOut) {
-      return { ok: true, result: { already: true, utcDay, paidOut: !!paidOut } };
+    const hasSig =
+      !!String(round.hitSig || "").trim() ||
+      !!String(round.shitSig || "").trim();
+    const unpaid = roundHasUnpaidPayout({
+      hitWinner: round.hitWinner,
+      shitWinner: round.shitWinner,
+      hitPrize: round.hitPrize,
+      shitPrize: round.shitPrize,
+      hitSig: round.hitSig,
+      shitSig: round.shitSig,
+    });
+
+    // Winner+prize with a signature → already paid (do not re-send)
+    if (hasSig) {
+      return {
+        ok: true,
+        result: { already: true, utcDay, paidOut: true, unpaid: false },
+      };
+    }
+
+    // Settled with winner+prize but null payout sig → eligible for payout retry
+    if (unpaid) {
+      if (opts?.force || opts?.retryPayout) {
+        return retryUnpaidDayPayout(utcDay, { split: !!opts?.split });
+      }
+      return {
+        ok: true,
+        result: {
+          already: true,
+          utcDay,
+          paidOut: false,
+          unpaid: true,
+          hint: "Pass action=retry (and optional split=true) to pay this round",
+        },
+      };
+    }
+
+    // Settled but no prizes left the pot — allow force re-rank only
+    if (!opts?.force) {
+      return {
+        ok: true,
+        result: { already: true, utcDay, paidOut: false, unpaid: false },
+      };
     }
     // Reset status for re-settle of bag winners only
     await tursoExecute(
@@ -2068,7 +2532,8 @@ export async function settleDay(
          hit_asset_id = NULL, shit_asset_id = NULL, hit_pct = NULL, shit_pct = NULL,
          hit_winner = NULL, shit_winner = NULL, hit_prize = NULL, shit_prize = NULL,
          hit_fee = NULL, shit_fee = NULL, hit_sig = NULL, shit_sig = NULL,
-         hit_fee_sig = NULL, shit_fee_sig = NULL, close_snap_at = NULL
+         hit_fee_sig = NULL, shit_fee_sig = NULL, close_snap_at = NULL,
+         payout_error = NULL, payout_error_at = NULL
        WHERE utc_day = ?`,
       [utcDay]
     );
@@ -2129,7 +2594,8 @@ export async function settleDay(
   // ——— FREE PLAY settle: one prize pool from SHTy, share all correct picks ———
   if (FREE_PLAY) {
     const pool = await getHourPrizePool(utcDay);
-    const prizePool = pool.total;
+    // Hard cap so no settled round can ever exceed TREASURY_MAX_SINGLE
+    const prizePool = capDayGamePrize(pool.total, DAY_GAME_MAX_PRIZE);
     const allTickets = [...hitTickets, ...shitTickets];
     const { sendShitFromTreasury } = await import("@/lib/treasury");
     const treas = await playTreasuryHealth();
@@ -2154,6 +2620,7 @@ export async function settleDay(
     let paidTotal = 0;
     let firstSig: string | null = null;
     let rolled = 0;
+    let payoutFailures = 0;
     const streakPays: Array<{
       wallet: string;
       amount: number;
@@ -2161,12 +2628,13 @@ export async function settleDay(
     }> = [];
 
     if (totalTickets <= 0 || prizePool <= 0) {
-      // No winners → roll jackpot to next hour. Do not roll a prize we cannot pay.
-      rolled = treas.ok
+      // No winners → roll jackpot to next hour (capped). Do not roll a prize we cannot pay.
+      const uncappedRoll = treas.ok
         ? prizePool > 0
           ? prizePool
           : HOUR_PRIZE + pool.jackpot
         : pool.jackpot;
+      rolled = capDayGamePrize(uncappedRoll, DAY_GAME_MAX_PRIZE);
       const nextHour = (() => {
         const t = Date.parse(
           utcDay.includes("T") ? utcDay + ":00:00.000Z" : utcDay + "T00:00:00.000Z"
@@ -2187,15 +2655,25 @@ export async function settleDay(
       const shares: Array<{ wallet: string; tickets: number; amount: number }> =
         [];
       for (const [wallet, n] of entries) {
-        const amount = Math.floor((prizePool * n) / totalTickets);
+        const amount = capDayGamePrize(
+          Math.floor((prizePool * n) / totalTickets),
+          DAY_GAME_MAX_PRIZE
+        );
         shares.push({ wallet, tickets: n, amount });
         allocated += amount;
       }
       let rem = prizePool - allocated;
       let i = 0;
       while (rem > 0 && shares.length) {
-        shares[i % shares.length]!.amount += 1;
-        rem -= 1;
+        const s = shares[i % shares.length]!;
+        if (s.amount < DAY_GAME_MAX_PRIZE) {
+          s.amount += 1;
+          rem -= 1;
+        } else {
+          // All shares at cap — drop remainder rather than exceed
+          rem = 0;
+          break;
+        }
         i += 1;
       }
       for (const s of shares) {
@@ -2205,6 +2683,14 @@ export async function settleDay(
         }
         if (!treas.ok) {
           winners.push({ ...s, sig: null });
+          await persistPayoutError(utcDay, {
+            phase: "settle",
+            winner: s.wallet,
+            amount: s.amount,
+            reason: `treasury not ready (${treas.code})`,
+            treasury: treas,
+          });
+          payoutFailures += 1;
           continue;
         }
         try {
@@ -2227,7 +2713,14 @@ export async function settleDay(
                 amount: PLAY_STREAK_BONUS,
                 sig: extra.signature,
               });
-            } catch {
+            } catch (se) {
+              const reason = se instanceof Error ? se.message : String(se);
+              console.error("[day-game] streak bonus payout failed", {
+                utcDay,
+                winner: s.wallet,
+                amount: PLAY_STREAK_BONUS,
+                reason,
+              });
               streakPays.push({
                 wallet: s.wallet,
                 amount: 0,
@@ -2235,8 +2728,16 @@ export async function settleDay(
               });
             }
           }
-        } catch {
+        } catch (pe) {
+          const reason = pe instanceof Error ? pe.message : String(pe);
           winners.push({ ...s, sig: null });
+          payoutFailures += 1;
+          await persistPayoutError(utcDay, {
+            phase: "settle",
+            winner: s.wallet,
+            amount: s.amount,
+            reason,
+          });
         }
       }
     }
@@ -2251,6 +2752,8 @@ export async function settleDay(
     const meta = JSON.stringify({
       freePlay: true,
       prizePool,
+      prizePoolCapped: pool.capped || pool.uncappedTotal !== prizePool,
+      maxPrize: DAY_GAME_MAX_PRIZE,
       base: pool.base,
       jackpotIn: pool.jackpot,
       rolledOut: rolled,
@@ -2268,10 +2771,14 @@ export async function settleDay(
       splitMode: true,
       winWindow: PLAY_WIN_WINDOW,
       treasurySkip: treas.ok ? null : treas,
+      payoutFailures,
       hitWindow,
       shitWindow,
     });
 
+    const unpaidSettle =
+      payoutFailures > 0 ||
+      (winners.some((w) => w.amount > 0) && !firstSig);
     await tursoExecute(
       `UPDATE day_rounds SET
         status = 'settled',
@@ -2290,7 +2797,9 @@ export async function settleDay(
         shit_sig = ?,
         hit_pot = ?,
         shit_pot = ?,
-        meta = ?
+        meta = ?,
+        payout_error = CASE WHEN ? THEN payout_error ELSE NULL END,
+        payout_error_at = CASE WHEN ? THEN payout_error_at ELSE NULL END
        WHERE utc_day = ?`,
       [
         hitBag?.assetId || null,
@@ -2318,6 +2827,8 @@ export async function settleDay(
         Math.floor(prizePool / 2),
         prizePool - Math.floor(prizePool / 2),
         meta,
+        unpaidSettle ? 1 : 0,
+        unpaidSettle ? 1 : 0,
         utcDay,
       ]
     );
@@ -2330,6 +2841,8 @@ export async function settleDay(
         prizePool,
         paidTotal,
         rolled,
+        payoutFailures,
+        unpaid: unpaidSettle,
         hitBag,
         shitBag,
         winners,
@@ -2368,9 +2881,9 @@ export async function settleDay(
     toTreasury: boolean;
   }> {
     const fee = Math.floor((opts.pot * DAY_HOUSE_FEE_BPS) / 10_000);
-    let prize = Math.max(0, opts.pot - fee);
+    const prize = capDayGamePrize(Math.max(0, opts.pot - fee), DAY_GAME_MAX_PRIZE);
     let winner: string | null = null;
-    let winners: Array<{
+    const winners: Array<{
       wallet: string;
       tickets: number;
       amount: number;
@@ -2462,10 +2975,18 @@ export async function settleDay(
           winners.push({ ...s, sig: paid.signature });
           if (!prizeSig) prizeSig = paid.signature;
         } catch (pe) {
+          const reason = pe instanceof Error ? pe.message : String(pe);
           winners.push({ ...s, sig: null });
+          await persistPayoutError(utcDay, {
+            phase: "settle-side",
+            side: opts.side,
+            winner: s.wallet,
+            amount: s.amount,
+            reason,
+          });
           vrf = {
             ...(vrf || {}),
-            payError: pe instanceof Error ? pe.message : String(pe),
+            payError: reason,
             payErrorWallet: s.wallet,
           };
         }
