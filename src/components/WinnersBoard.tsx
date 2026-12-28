@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, startTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { EmojiIcon } from "@/components/EmojiIcon";
@@ -30,6 +30,8 @@ type Winner = {
   fee: number;
   pot: number;
   sig: string | null;
+  unpaid?: boolean;
+  payoutError?: string | null;
   vrf?: VrfRecord | null;
   vrfLink?: VrfLink | null;
 };
@@ -78,8 +80,10 @@ export default function WinnersBoard({
 
   useEffect(() => {
     let cancelled = false;
-    setRows(null);
-    setErr(null);
+    startTransition(() => {
+      setRows(null);
+      setErr(null);
+    });
     fetch(`/api/day/winners?side=${side}&limit=60`, { cache: "no-store" })
       .then(async (r) => {
         const d = await r.json();
@@ -212,19 +216,42 @@ export default function WinnersBoard({
                 </div>
               </div>
               <div className="text-right shrink-0">
-                <div className="text-xs font-mono text-neon">
-                  {w.winners && w.winners.length > 1
-                    ? `SPLIT · ${w.winners.length}`
-                    : shortAddr(
-                        w.winner && String(w.winner).startsWith("SPLIT")
-                          ? null
-                          : w.winner
-                      )}
+                <div className="flex items-center justify-end gap-1.5">
+                  {w.unpaid ? (
+                    <span
+                      className="inline-flex items-center rounded border border-amber-400/70 bg-[#0a0a0f] px-1.5 py-0.5 font-orbitron text-[9px] font-bold uppercase tracking-[0.18em] text-amber-300 shadow-[0_0_12px_rgba(251,191,36,0.25)]"
+                      title={
+                        w.payoutError
+                          ? `UNPAID · ${w.payoutError.slice(0, 120)}`
+                          : "Settled winner — payout signature missing"
+                      }
+                    >
+                      UNPAID
+                    </span>
+                  ) : null}
+                  <div className="text-xs font-mono text-neon">
+                    {w.winners && w.winners.length > 1
+                      ? `SPLIT · ${w.winners.length}`
+                      : shortAddr(
+                          w.winner && String(w.winner).startsWith("SPLIT")
+                            ? null
+                            : w.winner
+                        )}
+                  </div>
                 </div>
-                <div className="text-[10px] text-zinc-500">
+                <div
+                  className={`text-[10px] ${
+                    w.unpaid ? "text-[#39ff14]" : "text-zinc-500"
+                  }`}
+                >
                   {w.prize > 0
                     ? `${w.prize.toLocaleString()} $${SHIT_SYMBOL}`
                     : "empty"}
+                  {w.unpaid ? (
+                    <span className="ml-1 font-orbitron uppercase tracking-wider text-[#fff8e7]/80">
+                      · pending
+                    </span>
+                  ) : null}
                 </div>
               </div>
             </div>
