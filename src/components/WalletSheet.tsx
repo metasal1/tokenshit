@@ -26,6 +26,19 @@ function fmtTok(n: number) {
   return "0";
 }
 
+function isValidBalances(d: unknown): d is Balances {
+  if (!d || typeof d !== "object") return false;
+  const o = d as Record<string, unknown>;
+  return (
+    typeof o.sol === "number" &&
+    Number.isFinite(o.sol) &&
+    typeof o.usdc === "number" &&
+    Number.isFinite(o.usdc) &&
+    typeof o.shit === "number" &&
+    Number.isFinite(o.shit)
+  );
+}
+
 type Props = {
   address: string;
   twitterUsername?: string;
@@ -44,6 +57,7 @@ export default function WalletSheet({
   children,
 }: Props) {
   const [bal, setBal] = useState<Balances | null>(null);
+  const [balError, setBalError] = useState(false);
   const [loadingBal, setLoadingBal] = useState(true);
   const [totalUserVotes, setTotalUserVotes] = useState(0);
   const [loadingVotes, setLoadingVotes] = useState(true);
@@ -51,42 +65,61 @@ export default function WalletSheet({
   const [entered, setEntered] = useState(false);
   const [exiting, setExiting] = useState(false);
 
-  useEffect(() => {
-    let alive = true;
+  const loadBalances = useCallback(async () => {
     setLoadingBal(true);
-    fetch(`/api/wallet/balances?address=${encodeURIComponent(address)}`, {
-      cache: "no-store",
-    })
-      .then((r) => r.json())
-      .then((d) => {
-        if (!alive) return;
-        setBal({
-          sol: Number(d.sol) || 0,
-          usdc: Number(d.usdc) || 0,
-          shit: Number(d.shit) || 0,
-        });
-      })
-      .catch(() => {
-        if (alive) setBal({ sol: 0, usdc: 0, shit: 0 });
-      })
-      .finally(() => {
-        if (alive) setLoadingBal(false);
+    setBalError(false);
+    try {
+      const r = await fetch(
+        `/api/wallet/balances?address=${encodeURIComponent(address)}`,
+        { cache: "no-store" }
+      );
+      const d: unknown = await r.json().catch(() => null);
+      if (!r.ok || !isValidBalances(d)) {
+        setBal(null);
+        setBalError(true);
+        return;
+      }
+      setBal({
+        sol: d.sol,
+        usdc: d.usdc,
+        shit: d.shit,
       });
-    return () => {
-      alive = false;
-    };
+      setBalError(false);
+    } catch {
+      setBal(null);
+      setBalError(true);
+    } finally {
+      setLoadingBal(false);
+    }
   }, [address]);
 
   useEffect(() => {
-    if (!twitterUsername) {
-      setLoadingVotes(false);
-      return;
-    }
     let alive = true;
-    setLoadingVotes(true);
-    fetch(`/api/user-votes?username=${encodeURIComponent(twitterUsername)}`)
-      .then((r) => r.json())
-      .then((d) => {
+    void (async () => {
+      await Promise.resolve();
+      if (!alive) return;
+      await loadBalances();
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [loadBalances]);
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      await Promise.resolve();
+      if (!alive) return;
+      if (!twitterUsername) {
+        setLoadingVotes(false);
+        return;
+      }
+      setLoadingVotes(true);
+      try {
+        const r = await fetch(
+          `/api/user-votes?username=${encodeURIComponent(twitterUsername)}`
+        );
+        const d = await r.json();
         if (!alive) return;
         setTotalUserVotes(
           typeof d.total === "number"
@@ -95,11 +128,12 @@ export default function WalletSheet({
               ? d.votes.length
               : 0
         );
-      })
-      .catch(() => {})
-      .finally(() => {
+      } catch {
+        /* ignore */
+      } finally {
         if (alive) setLoadingVotes(false);
-      });
+      }
+    })();
     return () => {
       alive = false;
     };
@@ -114,6 +148,8 @@ export default function WalletSheet({
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(address)}&bgcolor=0a0a0f&color=39ff14&margin=8`;
   const lowSol = bal != null && bal.sol < 0.01;
   const canPlay = bal != null && bal.shit >= 1000;
+  const playHint =
+    bal == null ? "…" : canPlay ? "ready" : "need 1k";
 
   // Enter animation next frame
   useEffect(() => {
@@ -237,6 +273,21 @@ export default function WalletSheet({
           </div>
         </div>
 
+        {balError && !loadingBal && (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-zinc-700/80 bg-[#0a0a0f] px-2.5 py-1.5">
+            <p className="text-[11px] text-[#fff8e7]/80">
+              Couldn&apos;t load balances
+            </p>
+            <button
+              type="button"
+              onClick={() => loadBalances()}
+              className="shrink-0 rounded-md border border-[#39ff14]/40 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-[#39ff14] hover:bg-[#39ff14]/10"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {lowSol && (
           <p className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
             Low SOL for fees — buy SOL or use Buy on Swap.
@@ -252,7 +303,7 @@ export default function WalletSheet({
           >
             Play
             <span className="text-[9px] font-medium opacity-70">
-              {canPlay ? "ready" : "need 1k"}
+              {playHint}
             </span>
           </Link>
           <Link
