@@ -2,9 +2,9 @@ import { type NextRequest } from "next/server";
 import { SHIT_DECIMALS, SHIT_MINT, SHIT_SYMBOL } from "@/lib/shit-token";
 import { USDC_MINT } from "@/lib/buy-fee";
 import {
+  getSolBalance,
   getTokenUiBalance,
   logRpcFailure,
-  solanaRpc,
 } from "@/lib/solana-rpc";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,8 @@ const NO_STORE = {
 /**
  * GET /api/wallet/balances?address=
  * SOL + USDC + TOKENSHIT ui balances for swap desk / wallet sheet.
- * Returns 503 (uncached) when RPC fails — never fabricates zeros from errors.
+ * Serves ≤5m stale cache when all RPCs fail (marked stale).
+ * Returns 503 only when RPC fails and no usable stale value exists.
  */
 export async function GET(request: NextRequest) {
   const address = request.nextUrl.searchParams.get("address") || "";
@@ -39,38 +40,34 @@ export async function GET(request: NextRequest) {
   if (limited) return limited;
 
   try {
-    const [balResult, usdc, shit] = await Promise.all([
-      solanaRpc<{ value: number }>("getBalance", [
-        address,
-        { commitment: "confirmed" },
-      ]),
+    const [solBal, usdc, shit] = await Promise.all([
+      getSolBalance(address),
       getTokenUiBalance(address, USDC_MINT, USDC_DECIMALS),
       getTokenUiBalance(address, SHIT_MINT, SHIT_DECIMALS),
     ]);
 
-    const solLamports = Number(balResult?.value ?? NaN);
-    if (!Number.isFinite(solLamports)) {
-      throw new Error("Invalid getBalance result");
-    }
-    const sol = solLamports / 1e9;
+    const stale = !!(solBal.stale || usdc.stale || shit.stale);
 
     return Response.json(
       {
         address,
-        sol,
-        lamports: String(solLamports),
+        sol: solBal.sol,
+        lamports: String(solBal.lamports),
         usdc: usdc.ui,
         usdcRaw: usdc.raw,
         shit: shit.ui,
         shitRaw: shit.raw,
         symbol: SHIT_SYMBOL,
+        stale,
         mints: {
           usdc: USDC_MINT,
           shit: SHIT_MINT,
         },
       },
       {
-        headers: { "Cache-Control": "private, max-age=10" },
+        headers: {
+          "Cache-Control": stale ? "no-store" : "private, max-age=10",
+        },
       }
     );
   } catch (e) {

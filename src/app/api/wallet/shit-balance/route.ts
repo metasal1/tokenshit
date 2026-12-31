@@ -18,7 +18,7 @@ const NO_STORE = {
  * TOKENSHIT (Token-2022) ui balance for a wallet.
  * Uses getTokenAccountsByOwner across mint + both token programs;
  * optional Helius DAS getAssetsByOwner only as a soft supplement.
- * Returns 503 (uncached) when RPC fails — never fabricates zeros from errors.
+ * Serves ≤5m stale cache when all RPCs fail (marked stale).
  */
 export async function GET(request: NextRequest) {
   const address = request.nextUrl.searchParams.get("address") || "";
@@ -31,15 +31,19 @@ export async function GET(request: NextRequest) {
 
   try {
     let bal = await getTokenUiBalance(address, SHIT_MINT, SHIT_DECIMALS);
+    let stale = bal.stale;
 
     // Optional DAS when empty (index lag) — never fail the request if DAS is down
-    if (Number(bal.raw) === 0) {
+    if (Number(bal.raw) === 0 && !bal.stale) {
       const das = await tryDasFungibleBalance(
         address,
         SHIT_MINT,
         SHIT_DECIMALS
       );
-      if (das && Number(das.raw) > 0) bal = das;
+      if (das && Number(das.raw) > 0) {
+        bal = { ...das, stale: false };
+        stale = false;
+      }
     }
 
     return Response.json(
@@ -49,11 +53,12 @@ export async function GET(request: NextRequest) {
         decimals: bal.decimals,
         raw: bal.raw,
         balance: bal.ui,
+        stale,
         program: TOKEN_2022_PROGRAM_ID,
       },
       {
         headers: {
-          "Cache-Control": "private, max-age=15",
+          "Cache-Control": stale ? "no-store" : "private, max-age=15",
         },
       }
     );

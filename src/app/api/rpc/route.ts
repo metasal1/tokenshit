@@ -1,5 +1,6 @@
 import { type NextRequest } from "next/server";
 import { getClientIp, rateLimitIp } from "@/lib/api-guard";
+import { getReadRpcUrls } from "@/lib/solana-rpc";
 
 export const dynamic = "force-dynamic";
 
@@ -7,21 +8,8 @@ export const dynamic = "force-dynamic";
  * Same-origin Solana JSON-RPC proxy.
  * Browser never sees the dedicated Helius URL — only /api/rpc.
  * Allowlist methods only (no admin/DAS abuse).
+ * Upstream list shared with src/lib/solana-rpc.ts (all env + hardcodes + RPC_FALLBACK_URLS).
  */
-const PRIMARY =
-  process.env.SOLANA_RPC_URL ||
-  process.env.HELIUS_RPC_URL ||
-  process.env.NEXT_PUBLIC_SOLANA_RPC_URL ||
-  "https://cassandra-bq5oqs-fast-mainnet.helius-rpc.com";
-
-const SECONDARY = "https://viviyan-bkj12u-fast-mainnet.helius-rpc.com";
-const AEX = "https://rpc.aex402.com";
-const PUBLICNODE = "https://solana.publicnode.com";
-const TERTIARY = "https://api.mainnet-beta.solana.com";
-
-const UPSTREAMS = [PRIMARY, SECONDARY, AEX, PUBLICNODE, TERTIARY].filter(
-  (u, i, a) => u && a.indexOf(u) === i
-);
 
 const ALLOWED = new Set([
   "getHealth",
@@ -99,9 +87,25 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    // Skip PublicNode when any batched method is unsupported there
+    const methods = batch.map((item) =>
+      item && typeof item === "object"
+        ? String((item as { method?: string }).method || "")
+        : ""
+    );
+    const needsNoPublicNode = methods.some((m) =>
+      [
+        "getTokenAccountsByOwner",
+        "getParsedTokenAccountsByOwner",
+      ].includes(m)
+    );
+    const upstreams = getReadRpcUrls(
+      needsNoPublicNode ? "getTokenAccountsByOwner" : undefined
+    );
+
     let lastStatus = 502;
     let lastText = "";
-    for (const url of UPSTREAMS) {
+    for (const url of upstreams) {
       try {
         const upstream = await fetch(url, {
           method: "POST",
