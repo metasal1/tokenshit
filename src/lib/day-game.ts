@@ -416,22 +416,16 @@ export async function setHourJackpot(
   ]);
 }
 
-/** On-chain TOKENSHIT UI balance for play gate (30s cache of successful reads only) */
-const shitBalCache = new Map<string, { at: number; ui: number }>();
-
 /**
- * TOKENSHIT ui balance via shared RPC failover.
- * Throws on RPC failure — never fabricates 0 from errors (play gate must 503).
+ * TOKENSHIT ui balance via shared RPC failover + fresh/stale cache.
+ * Stale (≤5m) values are treated as valid for the play gate.
+ * Throws only when RPC fails and no usable stale cache exists.
  */
 export async function getWalletShitUi(wallet: string): Promise<number> {
-  const key = wallet.toLowerCase();
-  const hit = shitBalCache.get(key);
-  if (hit && Date.now() - hit.at < 30_000) return hit.ui;
   const { SHIT_MINT, SHIT_DECIMALS } = await import("@/lib/shit-token");
   const { getTokenUiBalance, logRpcFailure } = await import("@/lib/solana-rpc");
   try {
     const bal = await getTokenUiBalance(wallet, SHIT_MINT, SHIT_DECIMALS);
-    shitBalCache.set(key, { at: Date.now(), ui: bal.ui });
     return bal.ui;
   } catch (e) {
     logRpcFailure("getWalletShitUi", e);
