@@ -7,7 +7,7 @@
     "build": "npm run check:memes-lock && npx next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test src/lib/day-game-prize.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/day-game-prize.test.ts src/lib/solana-rpc.test.ts",
     "typecheck": "tsc --noEmit",
     "gen:disposable-emails": "python3 scripts/gen-disposable-emails.py",
     "check:memes-lock": "node scripts/check-memes-lock.mjs"

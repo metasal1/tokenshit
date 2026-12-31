@@ -130,6 +130,7 @@ export default function SwapDesk({ embedded = false }: { embedded?: boolean } = 
     shit: number;
   } | null>(null);
   const [balLoading, setBalLoading] = useState(false);
+  const [balError, setBalError] = useState(false);
 
   const walletAddress = useMemo(
     () => pickSolanaAddress(wallets, user),
@@ -181,6 +182,7 @@ export default function SwapDesk({ embedded = false }: { embedded?: boolean } = 
   const loadBalances = useCallback(async () => {
     if (!walletAddress) {
       setBalances(null);
+      setBalError(false);
       return;
     }
     setBalLoading(true);
@@ -189,16 +191,32 @@ export default function SwapDesk({ embedded = false }: { embedded?: boolean } = 
         `/api/wallet/balances?address=${encodeURIComponent(walletAddress)}`,
         { cache: "no-store" }
       );
-      const d = await r.json();
-      if (r.ok) {
+      const d: unknown = await r.json().catch(() => null);
+      const ok =
+        r.ok &&
+        d &&
+        typeof d === "object" &&
+        typeof (d as { sol?: unknown }).sol === "number" &&
+        Number.isFinite((d as { sol: number }).sol) &&
+        typeof (d as { usdc?: unknown }).usdc === "number" &&
+        Number.isFinite((d as { usdc: number }).usdc) &&
+        typeof (d as { shit?: unknown }).shit === "number" &&
+        Number.isFinite((d as { shit: number }).shit);
+      if (ok) {
+        const data = d as { sol: number; usdc: number; shit: number };
         setBalances({
-          sol: Number(d.sol || 0),
-          usdc: Number(d.usdc || 0),
-          shit: Number(d.shit || 0),
+          sol: data.sol,
+          usdc: data.usdc,
+          shit: data.shit,
         });
+        setBalError(false);
+      } else {
+        setBalances(null);
+        setBalError(true);
       }
     } catch {
-      /* ignore */
+      setBalances(null);
+      setBalError(true);
     } finally {
       setBalLoading(false);
     }
@@ -533,6 +551,20 @@ export default function SwapDesk({ embedded = false }: { embedded?: boolean } = 
             </div>
           ))}
         </div>
+        {balError && !balLoading && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-700/80 bg-[#0a0a0f] px-2.5 py-1.5">
+            <p className="text-[11px] text-[#fff8e7]/80">
+              Couldn&apos;t load balances
+            </p>
+            <button
+              type="button"
+              onClick={() => void loadBalances()}
+              className="shrink-0 rounded-md border border-[#39ff14]/40 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-[#39ff14] hover:bg-[#39ff14]/10"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* You pay */}
         <div className="rounded-xl border border-zinc-700/80 bg-zinc-950/90 p-3 sm:p-4 space-y-2">
