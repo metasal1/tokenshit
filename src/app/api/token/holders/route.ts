@@ -1,15 +1,13 @@
 import { SHIT_MINT, SHIT_SYMBOL } from "@/lib/shit-token";
 import { tursoExecute } from "@/lib/turso";
+import {
+  TOKEN_2022_PROGRAM_ID,
+  logRpcFailure,
+  solanaRpc,
+} from "@/lib/solana-rpc";
 
 export const dynamic = "force-dynamic";
 
-const HELIUS =
-  process.env.HELIUS_RPC_URL ||
-  process.env.SOLANA_RPC_URL ||
-  process.env.NEXT_PUBLIC_SOLANA_RPC_URL ||
-  "https://viviyan-bkj12u-fast-mainnet.helius-rpc.com";
-
-const TOKEN_2022 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 min — GPA is heavy
 
 async function ensureCache() {
@@ -75,30 +73,21 @@ async function fetchHolderCountFresh(): Promise<{
   accounts: number;
   zero: number;
 }> {
-  const res = await fetch(HELIUS, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "getProgramAccounts",
-      params: [
-        TOKEN_2022,
-        {
-          encoding: "base64",
-          // amount only (8 bytes @ 64)
-          dataSlice: { offset: 64, length: 8 },
-          filters: [{ memcmp: { offset: 0, bytes: SHIT_MINT } }],
-        },
-      ],
-    }),
-    cache: "no-store",
-  });
-  const json = await res.json();
-  if (json?.error) {
-    throw new Error(json.error.message || "RPC error");
+  let list: unknown;
+  try {
+    list = await solanaRpc<unknown>("getProgramAccounts", [
+      TOKEN_2022_PROGRAM_ID,
+      {
+        encoding: "base64",
+        // amount only (8 bytes @ 64)
+        dataSlice: { offset: 64, length: 8 },
+        filters: [{ memcmp: { offset: 0, bytes: SHIT_MINT } }],
+      },
+    ]);
+  } catch (e) {
+    logRpcFailure("token/holders GPA", e);
+    throw e;
   }
-  const list = json?.result;
   if (!Array.isArray(list)) {
     throw new Error("unexpected RPC shape");
   }

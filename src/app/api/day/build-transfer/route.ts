@@ -1,42 +1,15 @@
 import { DAY_STAKE_AMOUNT } from "@/lib/day-game";
 import {
   SHIT_MINT,
+  SHIT_DECIMALS,
   PLAY_POT_ADDRESS,
   shitToRaw,
 } from "@/lib/shit-token";
 import { isSolanaAddress } from "@/lib/api-guard";
 import { rpc } from "@/lib/treasury";
+import { getTokenUiBalance, logRpcFailure } from "@/lib/solana-rpc";
 
 export const dynamic = "force-dynamic";
-
-async function shitBalanceUi(owner: string): Promise<number> {
-  const res = await rpc<{
-    value: Array<{
-      account?: {
-        data?: {
-          parsed?: {
-            info?: {
-              tokenAmount?: { amount?: string; decimals?: number };
-            };
-          };
-        };
-      };
-    }>;
-  }>("getTokenAccountsByOwner", [
-    owner,
-    { mint: SHIT_MINT },
-    { encoding: "jsonParsed", commitment: "confirmed" },
-  ]);
-  let raw = 0;
-  let decimals = 6;
-  for (const a of res?.value || []) {
-    const ta = a?.account?.data?.parsed?.info?.tokenAmount;
-    if (!ta) continue;
-    raw += Number(ta.amount || 0);
-    if (typeof ta.decimals === "number") decimals = ta.decimals;
-  }
-  return raw / 10 ** decimals;
-}
 
 /**
  * POST { wallet } → unsigned transfer 1000 SHIT → play pot escrow
@@ -52,7 +25,20 @@ export async function POST(request: Request) {
       return Response.json({ error: "invalid wallet" }, { status: 400 });
     }
 
-    const balance = await shitBalanceUi(wallet);
+    let balance: number;
+    try {
+      const bal = await getTokenUiBalance(wallet, SHIT_MINT, SHIT_DECIMALS);
+      balance = bal.ui;
+    } catch (e) {
+      logRpcFailure("day/build-transfer balance", e);
+      return Response.json(
+        {
+          error: "Couldn't check $TOKENSHIT balance — retry",
+          code: "rpc_unavailable",
+        },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     if (!(balance >= DAY_STAKE_AMOUNT)) {
       return Response.json(
         {
@@ -66,11 +52,23 @@ export async function POST(request: Request) {
     }
 
     // SOL check — sponsorship off; user must self-pay
-    const balRes = await rpc<{ value: number }>("getBalance", [
-      wallet,
-      { commitment: "confirmed" },
-    ]);
-    const lamports = Number(balRes?.value || 0);
+    let lamports: number;
+    try {
+      const balRes = await rpc<{ value: number }>("getBalance", [
+        wallet,
+        { commitment: "confirmed" },
+      ]);
+      lamports = Number(balRes?.value || 0);
+    } catch (e) {
+      logRpcFailure("day/build-transfer sol", e);
+      return Response.json(
+        {
+          error: "Couldn't check SOL balance — retry",
+          code: "rpc_unavailable",
+        },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     const sol = lamports / 1e9;
     if (sol < 0.0015) {
       return Response.json(

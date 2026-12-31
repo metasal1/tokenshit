@@ -17,12 +17,6 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export const dynamic = "force-dynamic";
 
-const HELIUS =
-  process.env.SOLANA_RPC_URL ||
-  process.env.HELIUS_RPC_URL ||
-  process.env.NEXT_PUBLIC_SOLANA_RPC_URL ||
-  "https://rpc.aex402.com/";
-
 const CACHE_TTL_MS = 3 * 60 * 1000; // 3 min
 
 type HolderRow = {
@@ -62,31 +56,11 @@ function scheduleBackground(task: Promise<unknown>) {
   void task;
 }
 
-async function rpc(
-  method: string,
-  params: unknown
-): Promise<unknown> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8_000);
-  const res = await fetch(HELIUS, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method,
-      params: Array.isArray(params) ? params : params,
-    }),
-    cache: "no-store",
-    signal: ctrl.signal,
+async function rpc(method: string, params: unknown): Promise<unknown> {
+  const { solanaRpc } = await import("@/lib/solana-rpc");
+  return solanaRpc(method, Array.isArray(params) ? params : params, {
+    timeoutMs: 8_000,
   });
-  clearTimeout(timer);
-  const json = (await res.json()) as {
-    result?: unknown;
-    error?: { message?: string };
-  };
-  if (json.error) throw new Error(json.error.message || "RPC error");
-  return json.result;
 }
 
 async function ensureTables() {

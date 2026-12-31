@@ -416,49 +416,26 @@ export async function setHourJackpot(
   ]);
 }
 
-/** On-chain TOKENSHIT UI balance for play gate (30s cache) */
+/** On-chain TOKENSHIT UI balance for play gate (30s cache of successful reads only) */
 const shitBalCache = new Map<string, { at: number; ui: number }>();
 
+/**
+ * TOKENSHIT ui balance via shared RPC failover.
+ * Throws on RPC failure — never fabricates 0 from errors (play gate must 503).
+ */
 export async function getWalletShitUi(wallet: string): Promise<number> {
   const key = wallet.toLowerCase();
   const hit = shitBalCache.get(key);
   if (hit && Date.now() - hit.at < 30_000) return hit.ui;
   const { SHIT_MINT, SHIT_DECIMALS } = await import("@/lib/shit-token");
-  const HELIUS =
-    process.env.HELIUS_RPC_URL ||
-    "https://viviyan-bkj12u-fast-mainnet.helius-rpc.com";
+  const { getTokenUiBalance, logRpcFailure } = await import("@/lib/solana-rpc");
   try {
-    const res = await fetch(HELIUS, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "getTokenAccountsByOwner",
-        params: [
-          wallet,
-          { mint: SHIT_MINT },
-          { encoding: "jsonParsed", commitment: "confirmed" },
-        ],
-      }),
-      cache: "no-store",
-    });
-    const json = (await res.json()) as {
-      result?: { value?: Array<{ account?: { data?: { parsed?: { info?: { tokenAmount?: { amount?: string; decimals?: number } } } } } }> };
-    };
-    let raw = 0;
-    let decimals = SHIT_DECIMALS;
-    for (const a of json?.result?.value || []) {
-      const info = a?.account?.data?.parsed?.info?.tokenAmount;
-      if (!info) continue;
-      raw += Number(info.amount || 0);
-      if (typeof info.decimals === "number") decimals = info.decimals;
-    }
-    const ui = raw / Math.pow(10, decimals);
-    shitBalCache.set(key, { at: Date.now(), ui });
-    return ui;
-  } catch {
-    return 0;
+    const bal = await getTokenUiBalance(wallet, SHIT_MINT, SHIT_DECIMALS);
+    shitBalCache.set(key, { at: Date.now(), ui: bal.ui });
+    return bal.ui;
+  } catch (e) {
+    logRpcFailure("getWalletShitUi", e);
+    throw e;
   }
 }
 
@@ -1469,14 +1446,17 @@ export async function recordStake(opts: {
       };
     }
     const tw = (opts.twitter || "").replace(/^@/, "").trim();
-    const [sideUsed, dup, bal, followOk] = await Promise.all([
+    const [sideUsed, dup, balLookup, followOk] = await Promise.all([
       countWalletSidePicks(hour, opts.wallet, opts.side),
       tursoExecute(
         `SELECT id FROM day_stakes
          WHERE utc_day = ? AND lower(wallet) = lower(?) AND asset_id = ? LIMIT 1`,
         [hour, opts.wallet, opts.assetId]
       ),
-      getWalletShitUi(opts.wallet),
+      getWalletShitUi(opts.wallet).then(
+        (ui) => ({ ok: true as const, ui }),
+        () => ({ ok: false as const })
+      ),
       (async (): Promise<boolean> => {
         if (!PLAY_REQUIRE_FOLLOW) return true;
         if (!tw) return false;
@@ -1515,11 +1495,13 @@ export async function recordStake(opts: {
         status: 409,
       };
     }
-    if (bal < PLAY_MIN_BALANCE) {
+    const { playBalanceGate } = await import("@/lib/play-balance-gate");
+    const balGate = playBalanceGate(balLookup, PLAY_MIN_BALANCE);
+    if (!balGate.ok) {
       return {
         ok: false,
-        error: `Hold at least ${PLAY_MIN_BALANCE.toLocaleString()} $TOKENSHIT to play (have ${Math.floor(bal).toLocaleString()}). Claim or buy — don't dump.`,
-        status: 403,
+        error: balGate.error,
+        status: balGate.status,
       };
     }
     if (PLAY_REQUIRE_FOLLOW && !followOk) {

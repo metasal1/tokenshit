@@ -6,19 +6,10 @@ import {
   shitToRaw,
 } from "@/lib/shit-token";
 
-/** Prefer env, then cassandra → viviyan → aex402 → public. 403 = skip (Helius IP allowlist). */
-const FALLBACK_RPCS = [
-  "https://cassandra-bq5oqs-fast-mainnet.helius-rpc.com",
-  "https://viviyan-bkj12u-fast-mainnet.helius-rpc.com",
-  "https://rpc.aex402.com",
-  "https://solana.publicnode.com",
-  "https://api.mainnet-beta.solana.com",
-];
-const RPC_URLS: string[] = [
-  process.env.SOLANA_RPC_URL,
-  process.env.HELIUS_RPC_URL,
-  ...FALLBACK_RPCS,
-].filter((u, i, a): u is string => Boolean(u) && a.indexOf(u) === i);
+import { getReadRpcUrls, solanaRpc } from "@/lib/solana-rpc";
+
+/** Ordered RPC list for Connection callers (same as solana-rpc). */
+const RPC_URLS: string[] = getReadRpcUrls();
 
 /** @deprecated use RPC_URLS[0] — kept for Connection callers that need a string */
 const RPC = RPC_URLS[0] || "https://api.mainnet-beta.solana.com";
@@ -32,68 +23,29 @@ function sleep(ms: number) {
 
 function isTransientRpc(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
-  return /RPC HTTP (403|401|429|402|5\d\d)|403|401|429|rate limit|too many|load.?shed|ECONNRESET|fetch failed|socket|timeout|503|502|504|forbidden|unauthorized/i.test(
+  return /RPC HTTP (403|401|429|402|5\d\d)|403|401|429|rate limit|too many|load.?shed|ECONNRESET|fetch failed|socket|timeout|503|502|504|forbidden|unauthorized|rpc unavailable|non-JSON/i.test(
     msg
   );
 }
 
 /**
- * JSON-RPC with multi-endpoint failover + short backoff on 429/5xx.
+ * JSON-RPC with multi-endpoint failover (delegates to shared solana-rpc —
+ * never calls res.json() on plain-text 429 bodies).
  */
 export async function rpc<T = unknown>(
   method: string,
   params: unknown[]
 ): Promise<T> {
-  let lastErr: Error | null = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    for (const url of RPC_URLS) {
-      try {
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-          cache: "no-store",
-        });
-        if (!res.ok) {
-          lastErr = new Error(`RPC HTTP ${res.status}`);
-          if (
-            res.status === 403 ||
-            res.status === 401 ||
-            res.status === 429 ||
-            res.status === 402 ||
-            res.status >= 500
-          ) {
-            await sleep(150 + attempt * 250 + Math.floor(Math.random() * 100));
-            continue;
-          }
-          throw lastErr;
-        }
-        const json = await res.json();
-        if (json.error) {
-          const msg = String(json.error.message || "RPC error");
-          lastErr = new Error(msg);
-          if (isTransientRpc(lastErr)) {
-            await sleep(150 + attempt * 200);
-            continue;
-          }
-          throw lastErr;
-        }
-        return json.result as T;
-      } catch (e) {
-        lastErr = e instanceof Error ? e : new Error(String(e));
-        if (isTransientRpc(lastErr)) {
-          await sleep(120 + attempt * 180);
-          continue;
-        }
-        throw lastErr;
-      }
-    }
+  try {
+    return await solanaRpc<T>(method, params);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new Error(
+      msg.includes("429")
+        ? "Solana RPC busy (rate limit). Wait a few seconds and claim again."
+        : msg || "Solana RPC unavailable — try again shortly."
+    );
   }
-  throw new Error(
-    lastErr?.message?.includes("429")
-      ? "Solana RPC busy (rate limit). Wait a few seconds and claim again."
-      : lastErr?.message || "Solana RPC unavailable — try again shortly."
-  );
 }
 
 /** web3 Connection with same failover list (tries until one works for a call). */

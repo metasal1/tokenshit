@@ -105,17 +105,25 @@ export async function maybeDropPlayGas(opts: {
       return { dropped: false, reason: "ip_day_cap" };
     }
 
-    const { Connection, PublicKey, SystemProgram, Transaction } =
+    const { PublicKey, SystemProgram, Transaction } =
       await import("@solana/web3.js");
-    const { loadTreasuryKeypair } = await import("@/lib/treasury");
-    const rpcUrl =
-      process.env.SOLANA_RPC_URL ||
-      process.env.HELIUS_RPC_URL ||
-      "https://api.mainnet-beta.solana.com";
+    const { loadTreasuryKeypair, withSolanaConnection } = await import(
+      "@/lib/treasury"
+    );
+    const { solanaRpc, logRpcFailure } = await import("@/lib/solana-rpc");
 
-    const conn = new Connection(rpcUrl, "confirmed");
     const to = new PublicKey(wallet);
-    const bal = await conn.getBalance(to);
+    let bal: number;
+    try {
+      const balRes = await solanaRpc<{ value: number }>("getBalance", [
+        wallet,
+        { commitment: "confirmed" },
+      ]);
+      bal = Number(balRes?.value ?? 0);
+    } catch (e) {
+      logRpcFailure("gas-drop getBalance", e);
+      return { dropped: false, reason: "rpc_unavailable" };
+    }
     // Already has ≥ starter pack of gas — don't free-SOL farm (unless force love claim with near-zero)
     if (!opts.force && bal >= PLAY_GAS_DROP_LAMPORTS) {
       return { dropped: false, reason: "already_funded", sol: bal / 1e9 };
@@ -145,39 +153,50 @@ export async function maybeDropPlayGas(opts: {
       };
     }
 
-    const payerBal = await conn.getBalance(payer.publicKey);
-    // keep treasury with headroom
-    if (payerBal < PLAY_GAS_DROP_LAMPORTS + 50_000_000) {
-      return {
-        dropped: false,
-        reason: `treasury_low_sol:${(payerBal / 1e9).toFixed(4)}`,
-      };
-    }
+    let signature: string;
+    try {
+      signature = await withSolanaConnection(async (conn) => {
+        const payerBal = await conn.getBalance(payer.publicKey);
+        // keep treasury with headroom
+        if (payerBal < PLAY_GAS_DROP_LAMPORTS + 50_000_000) {
+          throw new Error(
+            `treasury_low_sol:${(payerBal / 1e9).toFixed(4)}`
+          );
+        }
 
-    const { memoInstruction } = await import("@/lib/tx-memo");
-    const { blockhash, lastValidBlockHeight } =
-      await conn.getLatestBlockhash("confirmed");
-    const tx = new Transaction({
-      feePayer: payer.publicKey,
-      blockhash,
-      lastValidBlockHeight,
-    }).add(
-      SystemProgram.transfer({
-        fromPubkey: payer.publicKey,
-        toPubkey: to,
-        lamports: PLAY_GAS_DROP_LAMPORTS,
-      }),
-      memoInstruction("tokenshit.com/gas", [payer.publicKey])
-    );
-    tx.sign(payer);
-    const signature = await conn.sendRawTransaction(tx.serialize(), {
-      skipPreflight: false,
-      maxRetries: 3,
-    });
-    await conn.confirmTransaction(
-      { signature, blockhash, lastValidBlockHeight },
-      "confirmed"
-    );
+        const { memoInstruction } = await import("@/lib/tx-memo");
+        const { blockhash, lastValidBlockHeight } =
+          await conn.getLatestBlockhash("confirmed");
+        const tx = new Transaction({
+          feePayer: payer.publicKey,
+          blockhash,
+          lastValidBlockHeight,
+        }).add(
+          SystemProgram.transfer({
+            fromPubkey: payer.publicKey,
+            toPubkey: to,
+            lamports: PLAY_GAS_DROP_LAMPORTS,
+          }),
+          memoInstruction("tokenshit.com/gas", [payer.publicKey])
+        );
+        tx.sign(payer);
+        const sig = await conn.sendRawTransaction(tx.serialize(), {
+          skipPreflight: false,
+          maxRetries: 3,
+        });
+        await conn.confirmTransaction(
+          { signature: sig, blockhash, lastValidBlockHeight },
+          "confirmed"
+        );
+        return sig;
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (/treasury_low_sol/.test(msg)) {
+        return { dropped: false, reason: msg };
+      }
+      throw e;
+    }
 
     try {
       await tursoExecute(
