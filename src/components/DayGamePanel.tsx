@@ -257,6 +257,7 @@ export default function DayGamePanel({
   const [justPlayed, setJustPlayed] = useState(false);
   const [solBalUi, setSolBalUi] = useState<number | null>(null);
   const [shitBalUi, setShitBalUi] = useState<number | null>(null);
+  const [shitBalErr, setShitBalErr] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const prevPots = useRef<{ hit: number; shit: number } | null>(null);
@@ -290,15 +291,31 @@ export default function DayGamePanel({
       fetch(`/api/wallet/balances?address=${encodeURIComponent(wallet)}`, {
         cache: "no-store",
       })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((bd) => {
-          if (!bd) return;
-          const s = Number(bd.sol);
-          const n = Number(bd.shit ?? bd.tokenshit ?? bd.balance);
+        .then(async (r) => {
+          const bd: unknown = await r.json().catch(() => null);
+          if (
+            !r.ok ||
+            !bd ||
+            typeof bd !== "object" ||
+            typeof (bd as { shit?: unknown }).shit !== "number" ||
+            !Number.isFinite((bd as { shit: number }).shit)
+          ) {
+            setShitBalErr(true);
+            return;
+          }
+          const data = bd as { sol?: unknown; shit: number };
+          const s = Number(data.sol);
           if (Number.isFinite(s)) setSolBalUi(s);
-          if (Number.isFinite(n)) setShitBalUi(n);
+          setShitBalUi(data.shit);
+          setShitBalErr(false);
         })
-        .catch(() => {});
+        .catch(() => {
+          setShitBalErr(true);
+        });
+    } else {
+      setShitBalUi(null);
+      setShitBalErr(false);
+      setSolBalUi(null);
     }
   }, [wallet]);
 
@@ -554,16 +571,28 @@ export default function DayGamePanel({
             `/api/wallet/shit-balance?address=${encodeURIComponent(wallet)}`,
             { cache: "no-store" }
           );
-          if (br.ok) {
-            const bd = await br.json();
-            const n = Number(bd.ui ?? bd.balance ?? bd.shit);
-            if (Number.isFinite(n)) have = n;
+          const bd: unknown = await br.json().catch(() => null);
+          if (br.ok && bd && typeof bd === "object") {
+            const n = Number(
+              (bd as { ui?: unknown; balance?: unknown; shit?: unknown }).ui ??
+                (bd as { balance?: unknown }).balance ??
+                (bd as { shit?: unknown }).shit
+            );
+            if (Number.isFinite(n)) {
+              have = n;
+              setShitBalUi(n);
+              setShitBalErr(false);
+            }
           }
         } catch {
           /* */
         }
       }
-      if (have != null && have < minBal) {
+      if (have == null) {
+        setShitBalErr(true);
+        throw new Error("Couldn't check $TOKENSHIT balance — retry");
+      }
+      if (have < minBal) {
         throw new Error(
           `Hold at least ${minBal.toLocaleString()} $${SHIT_SYMBOL} to play (have ${Math.floor(have).toLocaleString()}). Claim or buy — don't dump.`
         );
@@ -877,6 +906,20 @@ export default function DayGamePanel({
         )}
 
       {/* Always surface hold requirement before Lock — never gated behind Low SOL. */}
+      {authenticated && wallet && shitBalErr && shitBalUi == null && (
+        <div className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-y border-zinc-700/80 bg-[#0a0a0f] px-3 py-1.5 md:py-2">
+          <p className="text-[11px] text-[#fff8e7]/80 leading-snug">
+            Couldn&apos;t check ${SHIT_SYMBOL} balance
+          </p>
+          <button
+            type="button"
+            onClick={() => load()}
+            className="shrink-0 rounded-md border border-[#39ff14]/40 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-[#39ff14] hover:bg-[#39ff14]/10"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {authenticated &&
         wallet &&
         shitBalUi != null &&

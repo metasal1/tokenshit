@@ -1,10 +1,6 @@
 import { apiFetch } from "@/lib/api";
 import { logoCandidates, repairLogoUrl } from "@/lib/token-logos";
 
-const HELIUS_RPC =
-  process.env.HELIUS_RPC_URL ||
-  "https://viviyan-bkj12u-fast-mainnet.helius-rpc.com";
-
 export interface AssetMeta {
   name: string;
   symbol: string;
@@ -76,19 +72,20 @@ function metaFromRow(a: any, assetId: string): AssetMeta | null {
 
 async function heliusMeta(mint: string): Promise<AssetMeta | null> {
   try {
-    const res = await fetch(HELIUS_RPC, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: "meta",
-        method: "getAsset",
-        params: { id: mint },
-      }),
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    const r = json?.result;
+    const { getHeliusRpcUrls, solanaRpc } = await import("@/lib/solana-rpc");
+    const urls = getHeliusRpcUrls();
+    if (!urls.length) return null;
+    const r = await solanaRpc<{
+      content?: {
+        metadata?: { name?: string; symbol?: string };
+        links?: { image?: string };
+        files?: Array<{ uri?: string; cdn_uri?: string }>;
+      };
+    }>(
+      "getAsset",
+      { id: mint },
+      { urls, id: "meta" }
+    );
     if (!r) return null;
     const content = r.content || {};
     const md = content.metadata || {};

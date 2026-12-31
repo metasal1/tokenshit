@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { PublicKey } from "@solana/web3.js";
 import { requirePrivy, tokenFromRequest } from "@/lib/privy-server";
 import { rpc } from "@/lib/treasury";
-import { SHIT_DECIMALS, SHIT_MINT } from "@/lib/shit-token";
+import { SHIT_MINT } from "@/lib/shit-token";
 import {
   MAKE_FIRST_BUY_USD,
   MAKE_MIN_HOLD,
@@ -12,6 +12,7 @@ import {
   type MakeSide,
 } from "@/lib/make-token";
 import { pumpCreateAndFirstBuy } from "@/lib/make-pump";
+import { getTokenUiBalance, logRpcFailure } from "@/lib/solana-rpc";
 
 export const dynamic = "force-dynamic";
 
@@ -74,35 +75,9 @@ async function payerSol(): Promise<number> {
 }
 
 async function shitUi(wallet: string): Promise<number> {
-  try {
-    const r = await rpc<{
-      value?: Array<{
-        account?: {
-          data?: {
-            parsed?: {
-              info?: { tokenAmount?: { amount?: string; decimals?: number } };
-            };
-          };
-        };
-      }>;
-    }>("getTokenAccountsByOwner", [
-      wallet,
-      { mint: SHIT_MINT },
-      { encoding: "jsonParsed", commitment: "confirmed" },
-    ]);
-    const accounts = r?.value || [];
-    let raw = 0;
-    let decimals = SHIT_DECIMALS;
-    for (const a of accounts) {
-      const info = a?.account?.data?.parsed?.info?.tokenAmount;
-      if (!info) continue;
-      raw += Number(info.amount || 0);
-      if (typeof info.decimals === "number") decimals = info.decimals;
-    }
-    return raw / Math.pow(10, decimals);
-  } catch {
-    return 0;
-  }
+  const { SHIT_DECIMALS } = await import("@/lib/shit-token");
+  const bal = await getTokenUiBalance(wallet, SHIT_MINT, SHIT_DECIMALS);
+  return bal.ui;
 }
 
 async function holdForWallets(wallets: string[]): Promise<number> {
@@ -129,13 +104,19 @@ async function left(side: MakeSide): Promise<number | null> {
 export async function GET(req: NextRequest) {
   const sol = await payerSol();
   const [hitLeft, shitLeft] = await Promise.all([left("hit"), left("shit")]);
-  let hold = 0;
+  let hold: number | null = null;
   let qualified = false;
+  let holdUnavailable = false;
   if (tokenFromRequest(req, null)) {
     const auth = await requirePrivy(req);
     if (auth.ok) {
-      hold = await holdForWallets(auth.id.wallets);
-      qualified = hold >= MAKE_MIN_HOLD;
+      try {
+        hold = await holdForWallets(auth.id.wallets);
+        qualified = hold >= MAKE_MIN_HOLD;
+      } catch (e) {
+        logRpcFailure("make/hold GET", e);
+        holdUnavailable = true;
+      }
     }
   }
   return Response.json({
@@ -146,6 +127,7 @@ export async function GET(req: NextRequest) {
     needHold: MAKE_MIN_HOLD,
     hold,
     qualified,
+    holdUnavailable,
     hitLeft,
     shitLeft,
   });
@@ -156,7 +138,19 @@ export async function POST(req: NextRequest) {
   const auth = await requirePrivy(req, { body });
   if (!auth.ok) return auth.res;
 
-  const hold = await holdForWallets(auth.id.wallets);
+  let hold: number;
+  try {
+    hold = await holdForWallets(auth.id.wallets);
+  } catch (e) {
+    logRpcFailure("make/hold POST", e);
+    return Response.json(
+      {
+        error: "Couldn't check $TOKENSHIT balance — retry",
+        code: "rpc_unavailable",
+      },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
+  }
   if (hold < MAKE_MIN_HOLD) {
     return Response.json(
       {

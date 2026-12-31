@@ -19,6 +19,8 @@ const PUBLICNODE_UNSUPPORTED = new Set([
   "getTokenAccountsByOwner",
   "getParsedTokenAccountsByOwner",
   "getAssetsByOwner",
+  "getAsset",
+  "getProgramAccounts",
 ]);
 
 export const TOKEN_PROGRAM_ID =
@@ -150,13 +152,25 @@ export async function solanaRpc<T = unknown>(
     const host = rpcHostLabel(url);
     try {
       const res = await fetchWithTimeout(url, payload, timeoutMs);
+      // Always read as text first — never res.json() before ok/body checks
+      // (Helius 429 returns plain text "max usage reached").
       const text = await res.text();
+      const contentType = (res.headers.get("content-type") || "").toLowerCase();
 
       if (!res.ok) {
         const snippet = text.slice(0, 80).replace(/\s+/g, " ");
         failures.push(`${host}: HTTP ${res.status}${snippet ? ` ${snippet}` : ""}`);
         if (isRetryableHttpStatus(res.status)) continue;
         // Non-retryable HTTP — still try next provider (key misconfig etc.)
+        continue;
+      }
+
+      const jsonContentType =
+        !contentType ||
+        contentType.includes("json") ||
+        contentType.includes("text/plain");
+      if (!jsonContentType && !looksLikeJson(text)) {
+        failures.push(`${host}: unexpected content-type ${contentType}`);
         continue;
       }
 

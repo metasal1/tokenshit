@@ -158,10 +158,9 @@ async function mintShitToTreasury(amountWhole: number): Promise<string> {
   } = await import("@solana/spl-token");
 
   const payer = loadTreasuryKeypair();
+  const { getReadRpcUrls } = await import("@/lib/solana-rpc");
   const RPC =
-    process.env.SOLANA_RPC_URL ||
-    process.env.HELIUS_RPC_URL ||
-    "https://viviyan-bkj12u-fast-mainnet.helius-rpc.com";
+    getReadRpcUrls()[0] || "https://api.mainnet-beta.solana.com";
   const conn = new Connection(RPC, "confirmed");
   const mint = new PublicKey(SHIT_MINT);
   const TOKEN_2022_PROGRAM_ID = new PublicKey(TOKEN_2022);

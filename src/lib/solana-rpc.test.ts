@@ -160,4 +160,31 @@ describe("solanaRpc failover", () => {
       }
     );
   });
+
+  it("falls through on ok=false plain-text body without calling JSON.parse crash", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response("max usage reached", {
+          status: 429,
+          headers: { "Content-Type": "text/plain" },
+        });
+      }
+      return new Response(
+        JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: 7 } }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+    }) as typeof fetch;
+
+    const result = await solanaRpc<{ value: number }>("getBalance", ["x"], {
+      urls: ["https://a.example/?api-key=SECRET", "https://b.example"],
+      timeoutMs: 2000,
+    });
+    assert.equal(result.value, 7);
+    assert.equal(calls, 2);
+  });
 });

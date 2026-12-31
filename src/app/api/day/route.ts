@@ -22,7 +22,6 @@ import {
   getMyTickets,
   getRound,
   getTicketHeat,
-  getWalletShitUi,
   listStakes,
   majorsFromOpenSnap,
   nextUtcHourMs,
@@ -675,8 +674,12 @@ export async function POST(request: NextRequest) {
           ok: false,
           error: rec.error,
         });
-        // stop batch on hard gates (balance/follow/max)
-        if (rec.status === 403 || /Max \d+ tokens/i.test(rec.error)) {
+        // stop batch on hard gates (balance/follow/max) or RPC outage
+        if (
+          rec.status === 403 ||
+          rec.status === 503 ||
+          /Max \d+ tokens/i.test(rec.error)
+        ) {
           lastRec = rec;
           break;
         }
