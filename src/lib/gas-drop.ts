@@ -107,9 +107,7 @@ export async function maybeDropPlayGas(opts: {
 
     const { PublicKey, SystemProgram, Transaction } =
       await import("@solana/web3.js");
-    const { loadTreasuryKeypair, withSolanaConnection } = await import(
-      "@/lib/treasury"
-    );
+    const { loadTreasuryKeypair } = await import("@/lib/treasury");
     const { solanaRpc, logRpcFailure } = await import("@/lib/solana-rpc");
 
     const to = new PublicKey(wallet);
@@ -155,41 +153,51 @@ export async function maybeDropPlayGas(opts: {
 
     let signature: string;
     try {
-      signature = await withSolanaConnection(async (conn) => {
-        const payerBal = await conn.getBalance(payer.publicKey);
-        // keep treasury with headroom
-        if (payerBal < PLAY_GAS_DROP_LAMPORTS + 50_000_000) {
-          throw new Error(
-            `treasury_low_sol:${(payerBal / 1e9).toFixed(4)}`
-          );
-        }
+      const {
+        broadcastRawTransaction,
+        confirmSignatureFailover,
+        rpcGetBalanceLamports,
+        rpcGetLatestBlockhash,
+      } = await import("@/lib/solana-rpc");
 
-        const { memoInstruction } = await import("@/lib/tx-memo");
-        const { blockhash, lastValidBlockHeight } =
-          await conn.getLatestBlockhash("confirmed");
-        const tx = new Transaction({
-          feePayer: payer.publicKey,
-          blockhash,
-          lastValidBlockHeight,
-        }).add(
-          SystemProgram.transfer({
-            fromPubkey: payer.publicKey,
-            toPubkey: to,
-            lamports: PLAY_GAS_DROP_LAMPORTS,
-          }),
-          memoInstruction("tokenshit.com/gas", [payer.publicKey])
-        );
-        tx.sign(payer);
-        const sig = await conn.sendRawTransaction(tx.serialize(), {
-          skipPreflight: false,
-          maxRetries: 3,
-        });
-        await conn.confirmTransaction(
-          { signature: sig, blockhash, lastValidBlockHeight },
-          "confirmed"
-        );
-        return sig;
+      let payerBal: number;
+      try {
+        payerBal = await rpcGetBalanceLamports(payer.publicKey.toBase58());
+      } catch (e) {
+        logRpcFailure("gas-drop payer balance", e);
+        // Soft: still attempt send; on-chain fails if SOL short
+        payerBal = PLAY_GAS_DROP_LAMPORTS + 50_000_000;
+      }
+      if (payerBal < PLAY_GAS_DROP_LAMPORTS + 50_000_000) {
+        throw new Error(`treasury_low_sol:${(payerBal / 1e9).toFixed(4)}`);
+      }
+
+      const { memoInstruction } = await import("@/lib/tx-memo");
+      const { blockhash, lastValidBlockHeight } =
+        await rpcGetLatestBlockhash("confirmed");
+      const tx = new Transaction({
+        feePayer: payer.publicKey,
+        blockhash,
+        lastValidBlockHeight,
+      }).add(
+        SystemProgram.transfer({
+          fromPubkey: payer.publicKey,
+          toPubkey: to,
+          lamports: PLAY_GAS_DROP_LAMPORTS,
+        }),
+        memoInstruction("tokenshit.com/gas", [payer.publicKey])
+      );
+      tx.sign(payer);
+      const rawBase64 = Buffer.from(tx.serialize()).toString("base64");
+      const sent = await broadcastRawTransaction(rawBase64, {
+        maxProviders: 4,
       });
+      signature = sent.signature;
+      await confirmSignatureFailover(
+        signature,
+        lastValidBlockHeight,
+        45_000
+      );
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (/treasury_low_sol/.test(msg)) {

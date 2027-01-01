@@ -11,6 +11,7 @@ import {
   isValidRoundKey,
   resolveRoundKey,
   sweepStaleDayRounds,
+  autoRetryUnpaidDayPayouts,
 } from "@/lib/day-game";
 import { sendTelegramMessage, escapeHtml } from "@/lib/telegram";
 import { seedPlayHour } from "@/lib/play-seed";
@@ -253,6 +254,36 @@ export async function POST(request: NextRequest) {
         }
       }
       const sweep = await sweepStaleDayRounds({ limit: 40 });
+      // Auto-retry unpaid settled rounds (winner+prize, no sig, payout_error).
+      // Skips rounds that already have hit_sig (e.g. manual pay). Oldest first.
+      let unpaidRetry: unknown = null;
+      try {
+        unpaidRetry = await autoRetryUnpaidDayPayouts({ limit: 3 });
+        const retriedOk = (
+          unpaidRetry as {
+            results?: Array<{ ok?: boolean; utcDay?: string }>;
+          }
+        )?.results?.filter((x) => x.ok);
+        if (retriedOk?.length) {
+          for (const row of retriedOk) {
+            try {
+              await sendTelegramMessage(
+                [
+                  `<b>AUTO PAYOUT RETRY</b> · ${escapeHtml(String(row.utcDay || ""))}`,
+                  `<a href="https://tokenshit.com/winners">Winners</a>`,
+                ].join("\n")
+              );
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+      } catch (e) {
+        unpaidRetry = {
+          ok: false,
+          error: e instanceof Error ? e.message : String(e),
+        };
+      }
       const openN = await snapshotPrices(nowHour, "open");
       // House spark into bag (smooth ~3.75k/hr, 90k/day cap)
       let seed: unknown = null;
@@ -272,6 +303,7 @@ export async function POST(request: NextRequest) {
         open: { hour: nowHour, assets: openN },
         settle: settled,
         sweep,
+        unpaidRetry,
         seed,
       });
     }

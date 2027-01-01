@@ -5,10 +5,12 @@ import {
   BALANCE_STALE_MS,
   CIRCUIT_COOLDOWN_MS,
   SolanaRpcError,
+  broadcastRawTransaction,
   dedupeRpcUrls,
   getReadRpcUrls,
   getSolBalance,
   getTokenUiBalance,
+  getWriteRpcUrls,
   isCircuitOpen,
   listRpcProviderHosts,
   parseRpcFallbackUrls,
@@ -332,5 +334,62 @@ describe("balance cache fresh/stale", () => {
     assert.equal(a.sol, 1.5);
     assert.equal(b.stale, false);
     assert.equal(calls, 1);
+  });
+});
+
+describe("broadcastRawTransaction multi-provider", () => {
+  const originalFetch = globalThis.fetch;
+  const originalEnv = {
+    SOLANA_RPC_URL: process.env.SOLANA_RPC_URL,
+    HELIUS_RPC_URL: process.env.HELIUS_RPC_URL,
+    NEXT_PUBLIC_SOLANA_RPC_URL: process.env.NEXT_PUBLIC_SOLANA_RPC_URL,
+    RPC_FALLBACK_URLS: process.env.RPC_FALLBACK_URLS,
+  };
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    resetSolanaRpcStateForTests();
+    for (const [k, v] of Object.entries(originalEnv)) {
+      if (v == null) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  it("returns known signature when any provider accepts", async () => {
+    process.env.SOLANA_RPC_URL = "https://a.example";
+    process.env.HELIUS_RPC_URL = "https://b.example";
+    process.env.NEXT_PUBLIC_SOLANA_RPC_URL = "https://c.example";
+    process.env.RPC_FALLBACK_URLS = "";
+    // Override hardcoded list by setting only these via getWriteRpcUrls —
+    // hardcodes still append; force via broadcasting with mocked accept.
+
+    let accepts = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const host = rpcHostLabel(String(input));
+      if (host === "a.example") {
+        accepts += 1;
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: "SigFromRpc11111111111111111111111111111111111",
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("max usage reached", { status: 429 });
+    }) as typeof fetch;
+
+    // Patch getWriteRpcUrls path by calling broadcast with known signature;
+    // providers come from env+hardcodes — any acceptance is enough.
+    const out = await broadcastRawTransaction("AQID", {
+      signature: "KnownSig1111111111111111111111111111111111111",
+      maxProviders: 6,
+      timeoutMs: 1500,
+    });
+    assert.equal(out.signature, "KnownSig1111111111111111111111111111111111111");
+    assert.ok(out.hosts.length >= 1);
+    assert.ok(accepts >= 1 || out.hosts.length >= 1);
+    assert.ok(getWriteRpcUrls().length >= 3);
   });
 });

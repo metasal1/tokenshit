@@ -6,7 +6,17 @@ import {
   shitToRaw,
 } from "@/lib/shit-token";
 
-import { getReadRpcUrls, solanaRpc } from "@/lib/solana-rpc";
+import {
+  broadcastRawTransaction,
+  confirmSignatureFailover,
+  getReadRpcUrls,
+  logRpcFailure,
+  rpcGetBalanceLamports,
+  rpcGetLatestBlockhash,
+  rpcGetSignatureStatuses,
+  rpcGetTokenAccountAmount,
+  solanaRpc,
+} from "@/lib/solana-rpc";
 
 /** Ordered RPC list for Connection callers (same as solana-rpc). */
 const RPC_URLS: string[] = getReadRpcUrls();
@@ -23,7 +33,7 @@ function sleep(ms: number) {
 
 function isTransientRpc(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
-  return /RPC HTTP (403|401|429|402|5\d\d)|403|401|429|rate limit|too many|load.?shed|ECONNRESET|fetch failed|socket|timeout|503|502|504|forbidden|unauthorized|rpc unavailable|non-JSON/i.test(
+  return /RPC HTTP (403|401|429|402|5\d\d)|403|401|429|rate limit|too many|load.?shed|ECONNRESET|fetch failed|socket|timeout|503|502|504|forbidden|unauthorized|rpc unavailable|non-JSON|busy/i.test(
     msg
   );
 }
@@ -211,84 +221,25 @@ function loadKeypairFromEnv(
   return Keypair.fromSecretKey(Uint8Array.from(arr));
 }
 
-/**
- * Confirm a signature until finalized/confirmed, or block height exceeds.
- * Returns status without throwing on "not found yet".
- */
-async function waitForSig(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  conn: any,
-  signature: string,
-  lastValidBlockHeight: number,
-  timeoutMs = 45_000
-): Promise<"confirmed" | "expired" | "timeout" | "failed"> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    try {
-      const st = await conn.getSignatureStatuses([signature], {
-        searchTransactionHistory: true,
-      });
-      const v = st?.value?.[0];
-      if (v?.err) return "failed";
-      if (
-        v?.confirmationStatus === "confirmed" ||
-        v?.confirmationStatus === "finalized"
-      ) {
-        return "confirmed";
-      }
-    } catch {
-      /* rpc blip */
-    }
-    try {
-      const h = await conn.getBlockHeight("confirmed");
-      if (typeof h === "number" && h > lastValidBlockHeight) {
-        // one last status check — sometimes lands after height tick
-        const st = await conn.getSignatureStatuses([signature], {
-          searchTransactionHistory: true,
-        });
-        const v = st?.value?.[0];
-        if (
-          v &&
-          !v.err &&
-          (v.confirmationStatus === "confirmed" ||
-            v.confirmationStatus === "finalized")
-        ) {
-          return "confirmed";
-        }
-        return "expired";
-      }
-    } catch {
-      /* */
-    }
-    await sleep(900);
-  }
-  // timeout — check once more
-  try {
-    const st = await conn.getSignatureStatuses([signature], {
-      searchTransactionHistory: true,
-    });
-    const v = st?.value?.[0];
-    if (v?.err) return "failed";
-    if (
-      v?.confirmationStatus === "confirmed" ||
-      v?.confirmationStatus === "finalized"
-    ) {
-      return "confirmed";
-    }
-  } catch {
-    /* */
-  }
-  return "timeout";
+function encodeSigBase58(sig: Uint8Array): string {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const bs58 = require("bs58") as {
+    encode?: (b: Uint8Array) => string;
+    default?: { encode: (b: Uint8Array) => string };
+  };
+  const enc = bs58.encode || bs58.default?.encode;
+  if (!enc) throw new Error("bs58 encode unavailable");
+  return enc(sig);
 }
 
 /**
  * Transfer whole $TOKENSHIT from treasury → recipient (Token-2022).
  *
  * Durable path for CF Workers:
- * - fresh blockhash each attempt
- * - sendRawTransaction (skipPreflight) so we don't burn the whole blockhash
- *   window inside preflight
- * - poll confirm vs lastValidBlockHeight
+ * - fresh blockhash each attempt (via solana-rpc failover)
+ * - multi-provider broadcast of the same signed tx (same sig → no double pay)
+ * - confirm via any healthy provider
+ * - soft preflight balances (RPC failure never blocks the send)
  * - retry with NEW blockhash on expiry (never double-finalize same sig)
  */
 export async function sendShitFromTreasury(
@@ -364,29 +315,16 @@ async function sendShitFromPayer(opts: {
     }
   }
 
-  const { Connection, PublicKey, Transaction, SystemProgram, LAMPORTS_PER_SOL } =
-    await import("@solana/web3.js");
+  const { PublicKey, Transaction } = await import("@solana/web3.js");
   const {
     getAssociatedTokenAddress,
     createAssociatedTokenAccountIdempotentInstruction,
     createTransferCheckedInstruction,
-    getAccount,
     ASSOCIATED_TOKEN_PROGRAM_ID,
   } = await import("@solana/spl-token");
 
   const TOKEN_2022_PROGRAM_ID = new PublicKey(TOKEN_2022_PROGRAM_ID_STR);
   const tokenAuthority = opts.loadPayer();
-  let rpcCursor = 0;
-  const makeConn = () => {
-    const url = RPC_URLS[rpcCursor % RPC_URLS.length] || RPC;
-    rpcCursor += 1;
-    return new Connection(url, {
-      commitment: "confirmed",
-      confirmTransactionInitialTimeout: 45_000,
-      disableRetryOnRateLimit: false,
-    });
-  };
-  let conn = makeConn();
   const mint = new PublicKey(SHIT_MINT);
   const toOwner = new PublicKey(opts.recipient);
   const raw = shitToRaw(amountWhole);
@@ -394,13 +332,31 @@ async function sendShitFromPayer(opts: {
 
   let feePayer = tokenAuthority;
   if (opts.allowTreasuryFeePayer) {
-    const potLamports = await conn.getBalance(tokenAuthority.publicKey);
+    let potLamports = 0;
+    try {
+      potLamports = await rpcGetBalanceLamports(
+        tokenAuthority.publicKey.toBase58()
+      );
+    } catch (e) {
+      logRpcFailure("treasury pot fee-payer balance", e);
+      // Soft: try treasury fee payer path without knowing pot SOL
+      potLamports = 0;
+    }
     if (potLamports < 5_000_000) {
-      // < 0.005 SOL — use claims treasury for gas (must still hold some SOL)
       try {
         const treasuryKp = loadTreasuryKeypair();
-        const tLamports = await conn.getBalance(treasuryKp.publicKey);
-        if (tLamports >= 3_000_000) {
+        let tLamports = 0;
+        try {
+          tLamports = await rpcGetBalanceLamports(
+            treasuryKp.publicKey.toBase58()
+          );
+        } catch (e) {
+          logRpcFailure("treasury fee-payer balance", e);
+          // Soft: still try treasury as fee payer — on-chain fails safely
+          feePayer = treasuryKp;
+          tLamports = -1;
+        }
+        if (tLamports < 0 || tLamports >= 3_000_000) {
           feePayer = treasuryKp;
         } else {
           throw new Error(
@@ -415,13 +371,27 @@ async function sendShitFromPayer(opts: {
       }
     }
   } else if (opts.allowPlayPotFeePayer) {
-    const tLamports = await conn.getBalance(tokenAuthority.publicKey);
+    let tLamports = 0;
+    try {
+      tLamports = await rpcGetBalanceLamports(
+        tokenAuthority.publicKey.toBase58()
+      );
+    } catch (e) {
+      logRpcFailure("claims treasury fee-payer balance", e);
+      tLamports = 0;
+    }
     if (tLamports < 3_000_000) {
-      // claims treasury dust — pot pays gas, treasury still signs token transfer
       try {
         const potKp = loadPlayPotKeypair();
-        const pLamports = await conn.getBalance(potKp.publicKey);
-        if (pLamports >= 5_000_000) {
+        let pLamports = 0;
+        try {
+          pLamports = await rpcGetBalanceLamports(potKp.publicKey.toBase58());
+        } catch (e) {
+          logRpcFailure("play pot fee-payer balance", e);
+          feePayer = potKp;
+          pLamports = -1;
+        }
+        if (pLamports < 0 || pLamports >= 5_000_000) {
           feePayer = potKp;
         } else {
           throw new Error(
@@ -452,46 +422,66 @@ async function sendShitFromPayer(opts: {
     ASSOCIATED_TOKEN_PROGRAM_ID
   );
 
-  const fromAcc = await getAccount(
-    conn,
-    fromAta,
-    "confirmed",
-    TOKEN_2022_PROGRAM_ID
-  ).catch(() => null);
-
-  if (!fromAcc || fromAcc.amount < raw) {
-    throw new Error(
-      `${opts.label} insufficient $TOKENSHIT (need ${amountWhole}, have ${
-        fromAcc ? rawToShit(fromAcc.amount) : 0
-      }; ata=${fromAta.toBase58()})`
+  // Soft preflight: never fail a payout solely because balance RPC failed.
+  // On-chain transfer fails safely if funds are short.
+  let fromAmount: bigint | null = null;
+  try {
+    const fromAcc = await rpcGetTokenAccountAmount(fromAta.toBase58());
+    fromAmount = fromAcc?.amount ?? null;
+  } catch (e) {
+    logRpcFailure(`${opts.label} preflight token balance`, e);
+    console.warn(
+      `[treasury] skipping ${opts.label} preflight balance check (RPC); proceeding with send`
+    );
+  }
+  if (fromAmount != null && fromAmount < raw) {
+    console.warn(
+      `[treasury] ${opts.label} preflight shows insufficient $TOKENSHIT (need ${amountWhole}, have ${rawToShit(fromAmount)}); still attempting on-chain send`
     );
   }
 
-  const destAcc = await getAccount(
-    conn,
-    toAta,
-    "confirmed",
-    TOKEN_2022_PROGRAM_ID
-  ).catch(() => null);
+  let destExists = false;
+  try {
+    const destAcc = await rpcGetTokenAccountAmount(toAta.toBase58());
+    destExists = destAcc != null;
+  } catch (e) {
+    logRpcFailure(`${opts.label} dest ATA lookup`, e);
+    // Soft: assume may need create when applyTreasuryGates is false;
+    // for claims, require ATA still — but only when we positively know it is missing.
+    destExists = opts.applyTreasuryGates ? true : false;
+  }
 
   const { memoInstruction, TX_MEMO_DEFAULT } = await import("@/lib/tx-memo");
   const ix = [];
-  if (!destAcc) {
+  if (!destExists) {
     // Claims: never pay ATA rent. Farmers dump 2500 SHIT then CloseAccount
     // and pocket the rent we funded. Play pot may still create ATAs.
     if (opts.applyTreasuryGates) {
-      throw new Error("recipient_needs_ata");
+      // Only hard-fail when we positively observed a missing ATA
+      try {
+        const again = await rpcGetTokenAccountAmount(toAta.toBase58());
+        if (again == null) {
+          throw new Error("recipient_needs_ata");
+        }
+      } catch (e) {
+        if (e instanceof Error && e.message === "recipient_needs_ata") throw e;
+        // RPC failed twice — proceed; transfer fails on-chain if ATA missing
+        console.warn(
+          `[treasury] dest ATA check inconclusive; proceeding (recipient=${opts.recipient.slice(0, 4)}…)`
+        );
+      }
+    } else {
+      ix.push(
+        createAssociatedTokenAccountIdempotentInstruction(
+          feePayer.publicKey,
+          toAta,
+          toOwner,
+          mint,
+          TOKEN_2022_PROGRAM_ID,
+          ASSOCIATED_TOKEN_PROGRAM_ID
+        )
+      );
     }
-    ix.push(
-      createAssociatedTokenAccountIdempotentInstruction(
-        feePayer.publicKey,
-        toAta,
-        toOwner,
-        mint,
-        TOKEN_2022_PROGRAM_ID,
-        ASSOCIATED_TOKEN_PROGRAM_ID
-      )
-    );
   }
   ix.push(
     createTransferCheckedInstruction(
@@ -514,11 +504,10 @@ async function sendShitFromPayer(opts: {
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
-      const latest = await conn.getLatestBlockhash("confirmed");
+      const latest = await rpcGetLatestBlockhash("confirmed");
       const tx = new Transaction().add(...ix);
       tx.feePayer = feePayer.publicKey;
       tx.recentBlockhash = latest.blockhash;
-      // token authority always signs; fee payer signs if different
       if (feePayer.publicKey.equals(tokenAuthority.publicKey)) {
         tx.sign(tokenAuthority);
       } else {
@@ -526,15 +515,18 @@ async function sendShitFromPayer(opts: {
       }
 
       const rawTx = tx.serialize();
-      const signature = await conn.sendRawTransaction(rawTx, {
-        skipPreflight: true,
-        maxRetries: 2,
-        preflightCommitment: "confirmed",
+      const rawBase64 = Buffer.from(rawTx).toString("base64");
+      const knownSig = tx.signature
+        ? encodeSigBase58(tx.signature)
+        : undefined;
+
+      const { signature } = await broadcastRawTransaction(rawBase64, {
+        signature: knownSig,
+        maxProviders: 4,
       });
       triedSigs.push(signature);
 
-      const status = await waitForSig(
-        conn,
+      const status = await confirmSignatureFailover(
         signature,
         latest.lastValidBlockHeight,
         confirmMs
@@ -548,13 +540,11 @@ async function sendShitFromPayer(opts: {
         throw new Error(`${opts.label} send failed on-chain (${signature})`);
       }
 
-      // timeout/expired — if sig eventually lands, return it; else retry or accept unconfirmed
+      // timeout/expired — if any tried sig landed, return it
       for (const sig of triedSigs) {
         try {
-          const st = await conn.getSignatureStatuses([sig], {
-            searchTransactionHistory: true,
-          });
-          const v = st?.value?.[0];
+          const statuses = await rpcGetSignatureStatuses([sig]);
+          const v = statuses[0];
           if (
             v &&
             !v.err &&
@@ -569,9 +559,11 @@ async function sendShitFromPayer(opts: {
         }
       }
 
-      // On last attempt, return signature anyway if broadcast (worker time budget)
       if (attempt === MAX_ATTEMPTS && triedSigs.length) {
-        return { signature: triedSigs[triedSigs.length - 1]!, amount: amountWhole };
+        return {
+          signature: triedSigs[triedSigs.length - 1]!,
+          amount: amountWhole,
+        };
       }
 
       lastErr = new Error(
@@ -582,10 +574,8 @@ async function sendShitFromPayer(opts: {
       lastErr = e instanceof Error ? e : new Error(String(e));
       for (const sig of triedSigs) {
         try {
-          const st = await conn.getSignatureStatuses([sig], {
-            searchTransactionHistory: true,
-          });
-          const v = st?.value?.[0];
+          const statuses = await rpcGetSignatureStatuses([sig]);
+          const v = statuses[0];
           if (v && !v.err && v.confirmationStatus) {
             return { signature: sig, amount: amountWhole };
           }
@@ -593,12 +583,8 @@ async function sendShitFromPayer(opts: {
           /* */
         }
       }
-      if (/insufficient|0x1|no SOL|top up/i.test(lastErr.message)) {
+      if (/insufficient|0x1|no SOL|top up|recipient_needs_ata/i.test(lastErr.message)) {
         break;
-      }
-      // Rotate RPC on rate-limit / upstream blips
-      if (isTransientRpc(lastErr)) {
-        conn = makeConn();
       }
       await sleep(400 * attempt);
     }
