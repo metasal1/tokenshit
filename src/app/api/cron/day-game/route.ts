@@ -12,6 +12,7 @@ import {
   resolveRoundKey,
   sweepStaleDayRounds,
   autoRetryUnpaidDayPayouts,
+  shouldSnapshotCloseOnSettle,
 } from "@/lib/day-game";
 import { sendTelegramMessage, escapeHtml } from "@/lib/telegram";
 import { seedPlayHour } from "@/lib/play-seed";
@@ -137,8 +138,18 @@ export async function POST(request: NextRequest) {
     }
     if (action === "settle" || action === "retry") {
       const force = action === "retry" || sp.get("force") === "1";
-      // Unpaid null-sig retries skip re-rank; empty-pot force retries still need close snaps
-      await snapshotPrices(day, "close");
+      // Catch-up settles must not overwrite an existing close with live prices.
+      // Retake only when close_snap_at is missing, or this is the hour that just ended.
+      const existing = await getRound(day);
+      if (
+        shouldSnapshotCloseOnSettle({
+          closeSnapAt: existing?.closeSnapAt,
+          roundKey: day,
+          nowHour,
+        })
+      ) {
+        await snapshotPrices(day, "close");
+      }
       const result = await settleDay(day, {
         force,
         split,

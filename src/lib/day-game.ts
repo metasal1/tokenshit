@@ -28,6 +28,13 @@ import {
   type WinnerPayoutRow,
 } from "@/lib/day-game-payout";
 import { logRpcFailure } from "@/lib/solana-rpc";
+import {
+  buildStaleClosedMeta,
+  jackpotToCarryFromMeta,
+  nextUtcHourKey,
+  resolveStaleJackpotCarry,
+  shouldSnapshotCloseOnSettle,
+} from "@/lib/day-game-harden";
 
 export {
   DAY_GAME_MAX_PRIZE,
@@ -47,6 +54,13 @@ export {
   remainingPayoutChunks,
   selectUnpaidRoundsForRetry,
 } from "@/lib/day-game-payout";
+export {
+  buildStaleClosedMeta,
+  jackpotToCarryFromMeta,
+  nextUtcHourKey,
+  resolveStaleJackpotCarry,
+  shouldSnapshotCloseOnSettle,
+} from "@/lib/day-game-harden";
 
 /** Legacy stake amount — free play uses 0 */
 export const DAY_STAKE_AMOUNT = 0;
@@ -161,6 +175,10 @@ export function utcDayString(d = new Date()): string {
 export function previousUtcHour(hourKey: string): string {
   const t = Date.parse(hourKey + ":00:00.000Z") - ROUND_MS;
   return utcHourString(new Date(t));
+}
+
+export function nextUtcHour(hourKey: string): string {
+  return nextUtcHourKey(hourKey);
 }
 
 /** Strict UTC hour key: YYYY-MM-DDTHH with a real calendar date and hour 00-23. */
@@ -942,6 +960,10 @@ export async function listPastWinners(
  * Historical stakes are preserved. Empty stale rounds can be archived.
  * Staked stale rounds are left open and reported — they must not be
  * settled, forfeited, or paid from live prices without explicit review.
+ *
+ * Empty stale rounds carry any rolled jackpot (`meta.jackpot`) forward to the
+ * next hour before closing, so a settlement stall cannot burn the jackpot.
+ * Re-running the sweep does not double-count (status='open' gate + rolledFrom).
  */
 export async function sweepStaleDayRounds(opts?: {
   limit?: number;
@@ -950,6 +972,7 @@ export async function sweepStaleDayRounds(opts?: {
   emptyClosed: number;
   staleHeld: string[];
   skipped: string[];
+  jackpotsCarried?: number;
 }> {
   await ensureDayGameSchema();
   const nowHour = utcHourString();
@@ -959,15 +982,17 @@ export async function sweepStaleDayRounds(opts?: {
   const staleHeld: string[] = [];
   let junkDeleted = 0;
   let emptyClosed = 0;
+  let jackpotsCarried = 0;
 
   const all = await tursoExecute(
-    `SELECT utc_day, status FROM day_rounds ORDER BY utc_day ASC`,
+    `SELECT utc_day, status, meta FROM day_rounds ORDER BY utc_day ASC`,
     []
   );
 
   for (const row of all.rows) {
     const key = row[0] == null ? "" : String(row[0]);
     const status = String(row[1] || "");
+    const rawMeta = row[2] != null ? String(row[2]) : null;
     if (!isValidRoundKey(key)) {
       const stakes =
         row[0] == null
@@ -1016,29 +1041,62 @@ export async function sweepStaleDayRounds(opts?: {
     }
     if (emptyClosed >= limit) continue;
 
-    const meta = JSON.stringify({
-      staleClosed: true,
-      reason: "empty_past_round",
-      closedAt: new Date().toISOString(),
-      stakeCount: 0,
-    });
-    await tursoExecute(
+    const existingMeta = parseRoundMeta(rawMeta);
+    const carry = jackpotToCarryFromMeta(existingMeta);
+    const nextKey = isHourKey(key) ? nextUtcHour(key) : null;
+    let rolledOut = 0;
+    let rolledTo: string | null = null;
+
+    if (carry > 0 && nextKey && isValidRoundKey(nextKey)) {
+      const nextRow = await tursoExecute(
+        `SELECT meta FROM day_rounds WHERE utc_day = ? LIMIT 1`,
+        [nextKey]
+      );
+      const nextMeta = parseRoundMeta(
+        nextRow.rows[0]?.[0] != null ? String(nextRow.rows[0][0]) : null
+      );
+      const decision = resolveStaleJackpotCarry({
+        fromKey: key,
+        carry,
+        nextMeta,
+      });
+      if (!decision.skip) {
+        await setHourJackpot(nextKey, decision.jackpot, {
+          rolledFrom: key,
+          rolledAmount: decision.jackpot,
+        });
+        jackpotsCarried += 1;
+      }
+      rolledOut = carry;
+      rolledTo = nextKey;
+    }
+
+    const closedMeta = JSON.stringify(
+      buildStaleClosedMeta(existingMeta, {
+        closedAt: new Date().toISOString(),
+        rolledOut,
+        rolledTo,
+      })
+    );
+    const upd = await tursoExecute(
       `UPDATE day_rounds
        SET status = 'settled',
            settled_at = COALESCE(settled_at, datetime('now')),
            hit_prize = COALESCE(hit_prize, 0),
            shit_prize = COALESCE(shit_prize, 0),
-           meta = CASE
-             WHEN meta IS NULL OR meta = '' THEN ?
-             ELSE meta
-           END
+           meta = ?
        WHERE utc_day = ? AND status = 'open'`,
-      [meta, key]
+      [closedMeta, key]
     );
-    emptyClosed++;
+    // rowsAffected may be missing on some turso wrappers — count optimistic close
+    const changed =
+      typeof (upd as { rowsAffected?: number }).rowsAffected === "number"
+        ? Number((upd as { rowsAffected?: number }).rowsAffected)
+        : 1;
+    if (changed > 0) emptyClosed++;
   }
 
-  return { junkDeleted, emptyClosed, staleHeld, skipped };
+  return { junkDeleted, emptyClosed, staleHeld, skipped, jackpotsCarried };
 }
 
 export type PeriodKey = "hour" | "day" | "week";
