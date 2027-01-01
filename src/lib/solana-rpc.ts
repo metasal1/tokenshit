@@ -663,3 +663,378 @@ export function logRpcFailure(context: string, err: unknown): void {
     });
   console.error(`[${context}] ${redacted}`);
 }
+
+// —— Write-path helpers (blockhash / send / confirm) ——
+
+/** Providers healthy enough for send / confirm (same ordered list as reads). */
+export function getWriteRpcUrls(): string[] {
+  return getReadRpcUrls("sendTransaction");
+}
+
+export type LatestBlockhash = {
+  blockhash: string;
+  lastValidBlockHeight: number;
+};
+
+export async function rpcGetLatestBlockhash(
+  commitment: "processed" | "confirmed" | "finalized" = "confirmed"
+): Promise<LatestBlockhash> {
+  const result = await solanaRpc<{
+    value?: { blockhash?: string; lastValidBlockHeight?: number };
+  }>("getLatestBlockhash", [{ commitment }]);
+  const blockhash = String(result?.value?.blockhash || "");
+  const lastValidBlockHeight = Number(result?.value?.lastValidBlockHeight);
+  if (!blockhash || !Number.isFinite(lastValidBlockHeight)) {
+    throw new SolanaRpcError(
+      "Invalid getLatestBlockhash result",
+      "rpc_unavailable"
+    );
+  }
+  return { blockhash, lastValidBlockHeight };
+}
+
+export async function rpcGetBalanceLamports(owner: string): Promise<number> {
+  const bal = await solanaRpc<{ value: number }>("getBalance", [
+    owner,
+    { commitment: "confirmed" },
+  ]);
+  const lamports = Number(bal?.value ?? NaN);
+  if (!Number.isFinite(lamports)) {
+    throw new SolanaRpcError("Invalid getBalance result", "rpc_unavailable");
+  }
+  return lamports;
+}
+
+export type TokenAccountAmount = {
+  amount: bigint;
+  decimals: number;
+  uiAmount: number | null;
+};
+
+/** Parsed token account amount via getAccountInfo (Token / Token-2022). */
+export async function rpcGetTokenAccountAmount(
+  ata: string
+): Promise<TokenAccountAmount | null> {
+  const info = await solanaRpc<{
+    value?: {
+      data?: {
+        parsed?: {
+          info?: {
+            tokenAmount?: {
+              amount?: string;
+              decimals?: number;
+              uiAmount?: number | null;
+            };
+          };
+        };
+      };
+    } | null;
+  }>("getAccountInfo", [
+    ata,
+    { encoding: "jsonParsed", commitment: "confirmed" },
+  ]);
+  const ta = info?.value?.data?.parsed?.info?.tokenAmount;
+  if (!ta?.amount) return null;
+  return {
+    amount: BigInt(ta.amount),
+    decimals: Number(ta.decimals ?? 0),
+    uiAmount: ta.uiAmount ?? null,
+  };
+}
+
+export type SigStatusValue = {
+  err: unknown;
+  confirmationStatus?: string | null;
+  slot?: number;
+} | null;
+
+export async function rpcGetSignatureStatuses(
+  signatures: string[]
+): Promise<SigStatusValue[]> {
+  const st = await solanaRpc<{ value?: SigStatusValue[] }>(
+    "getSignatureStatuses",
+    [signatures, { searchTransactionHistory: true }]
+  );
+  return Array.isArray(st?.value) ? st.value : signatures.map(() => null);
+}
+
+function sleepMs(ms: number) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * Broadcast the same signed raw tx (base64) to several healthy providers.
+ * Same signature everywhere → no double-pay. Returns once any provider accepts.
+ */
+export async function broadcastRawTransaction(
+  rawBase64: string,
+  opts?: {
+    /** Known signature (preferred — avoids waiting on RPC echo). */
+    signature?: string;
+    maxProviders?: number;
+    timeoutMs?: number;
+  }
+): Promise<{ signature: string; hosts: string[] }> {
+  const urls = getWriteRpcUrls().filter((u) => !isCircuitOpen(u));
+  const pool = (urls.length ? urls : getWriteRpcUrls()).slice(
+    0,
+    Math.max(1, opts?.maxProviders ?? 4)
+  );
+  if (!pool.length) {
+    throw new SolanaRpcError("No RPC URLs for sendTransaction", "no_rpc");
+  }
+
+  const timeoutMs = opts?.timeoutMs ?? RPC_TIMEOUT_MS;
+  const payload = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "sendTransaction",
+    params: [
+      rawBase64,
+      {
+        encoding: "base64",
+        skipPreflight: true,
+        maxRetries: 2,
+        preflightCommitment: "confirmed",
+      },
+    ],
+  });
+
+  const acceptedHosts: string[] = [];
+  const failures: string[] = [];
+  let echoedSig: string | null = opts?.signature
+    ? String(opts.signature)
+    : null;
+
+  await Promise.all(
+    pool.map(async (url) => {
+      const host = rpcHostLabel(url);
+      try {
+        const attempt = await attemptProvider<string>(url, payload, timeoutMs);
+        if (attempt.ok) {
+          acceptedHosts.push(host);
+          if (!echoedSig && typeof attempt.result === "string") {
+            echoedSig = attempt.result;
+          }
+          console.info(`[solana-rpc] sendTransaction accepted via ${host}`);
+          return;
+        }
+        failures.push(`${host}: ${attempt.detail}`);
+        if (attempt.trip) tripCircuit(url);
+        if (/already (been )?processed|already in block/i.test(attempt.detail)) {
+          acceptedHosts.push(host);
+          console.info(
+            `[solana-rpc] sendTransaction already-processed via ${host}`
+          );
+        } else {
+          console.warn(
+            `[solana-rpc] sendTransaction fail ${host}: ${attempt.detail}`
+          );
+        }
+      } catch (e) {
+        failures.push(
+          `${host}: ${e instanceof Error ? e.message : String(e)}`
+        );
+      }
+    })
+  );
+
+  if (!acceptedHosts.length) {
+    throw new SolanaRpcError(
+      `sendTransaction failed on all providers: ${failures.slice(0, 6).join(" | ")}`,
+      "rpc_unavailable"
+    );
+  }
+
+  const signature = echoedSig || opts?.signature;
+  if (!signature) {
+    throw new SolanaRpcError(
+      "sendTransaction accepted but no signature returned",
+      "rpc_unavailable"
+    );
+  }
+  return { signature, hosts: acceptedHosts };
+}
+
+/**
+ * Poll confirmation via failover getSignatureStatuses / getBlockHeight.
+ * Any healthy provider confirming is enough.
+ */
+export async function confirmSignatureFailover(
+  signature: string,
+  lastValidBlockHeight: number,
+  timeoutMs = 45_000
+): Promise<"confirmed" | "expired" | "timeout" | "failed"> {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const statuses = await rpcGetSignatureStatuses([signature]);
+      const v = statuses[0];
+      if (v?.err) return "failed";
+      if (
+        v?.confirmationStatus === "confirmed" ||
+        v?.confirmationStatus === "finalized"
+      ) {
+        return "confirmed";
+      }
+    } catch (e) {
+      logRpcFailure("confirm getSignatureStatuses", e);
+    }
+    try {
+      const h = await solanaRpc<number>("getBlockHeight", [
+        { commitment: "confirmed" },
+      ]);
+      if (typeof h === "number" && h > lastValidBlockHeight) {
+        const statuses = await rpcGetSignatureStatuses([signature]);
+        const v = statuses[0];
+        if (
+          v &&
+          !v.err &&
+          (v.confirmationStatus === "confirmed" ||
+            v.confirmationStatus === "finalized")
+        ) {
+          return "confirmed";
+        }
+        return "expired";
+      }
+    } catch {
+      /* rpc blip */
+    }
+    await sleepMs(900);
+  }
+  try {
+    const statuses = await rpcGetSignatureStatuses([signature]);
+    const v = statuses[0];
+    if (v?.err) return "failed";
+    if (
+      v?.confirmationStatus === "confirmed" ||
+      v?.confirmationStatus === "finalized"
+    ) {
+      return "confirmed";
+    }
+  } catch {
+    /* */
+  }
+  return "timeout";
+}
+
+export type MatchingTransferHit = {
+  signature: string;
+  amountRaw: string;
+  memo?: string;
+};
+
+/**
+ * Scan recent txs for a matching SPL transfer (amount + optional memo substring).
+ * Used before re-sending a payout chunk so partial retries never double-pay.
+ */
+export async function findMatchingTokenTransfer(opts: {
+  sourceOwner: string;
+  destOwner: string;
+  mint: string;
+  amountRaw: string;
+  memoIncludes?: string;
+  limit?: number;
+}): Promise<MatchingTransferHit | null> {
+  const limit = Math.min(40, Math.max(5, opts.limit ?? 25));
+  let sigs: Array<{ signature?: string }> = [];
+  try {
+    const res = await solanaRpc<Array<{ signature?: string }>>(
+      "getSignaturesForAddress",
+      [opts.sourceOwner, { limit }]
+    );
+    sigs = Array.isArray(res) ? res : [];
+  } catch (e) {
+    logRpcFailure("findMatchingTokenTransfer signatures", e);
+    return null;
+  }
+
+  const need = BigInt(opts.amountRaw);
+  for (const row of sigs) {
+    const signature = String(row?.signature || "").trim();
+    if (!signature) continue;
+    try {
+      const tx = await solanaRpc<{
+        meta?: {
+          err?: unknown;
+          preTokenBalances?: Array<{
+            mint?: string;
+            owner?: string;
+            uiTokenAmount?: { amount?: string };
+          }>;
+          postTokenBalances?: Array<{
+            mint?: string;
+            owner?: string;
+            uiTokenAmount?: { amount?: string };
+          }>;
+          logMessages?: string[];
+        };
+        transaction?: {
+          message?: {
+            instructions?: Array<{
+              parsed?: { type?: string; info?: Record<string, unknown> };
+              program?: string;
+              programId?: string;
+              data?: string;
+            }>;
+          };
+        };
+      }>("getTransaction", [
+        signature,
+        {
+          encoding: "jsonParsed",
+          commitment: "confirmed",
+          maxSupportedTransactionVersion: 0,
+        },
+      ]);
+      if (!tx || tx.meta?.err) continue;
+
+      if (opts.memoIncludes) {
+        const needle = opts.memoIncludes;
+        const logs = tx.meta?.logMessages || [];
+        const hasMemoLog = logs.some((l) => l.includes(needle));
+        const ixs = tx.transaction?.message?.instructions || [];
+        const hasMemoIx = ixs.some((ix) => {
+          if (typeof ix.data === "string" && ix.data.includes(needle)) {
+            return true;
+          }
+          const prog = String(ix.program || ix.programId || "");
+          if (/memo/i.test(prog)) {
+            const info = ix.parsed?.info as { memo?: string } | undefined;
+            if (info?.memo && String(info.memo).includes(needle)) return true;
+          }
+          return false;
+        });
+        if (!hasMemoLog && !hasMemoIx) continue;
+      }
+
+      const pre = tx.meta?.preTokenBalances || [];
+      const post = tx.meta?.postTokenBalances || [];
+      const preDest =
+        pre.find((b) => b.mint === opts.mint && b.owner === opts.destOwner)
+          ?.uiTokenAmount?.amount || "0";
+      const postDest =
+        post.find((b) => b.mint === opts.mint && b.owner === opts.destOwner)
+          ?.uiTokenAmount?.amount || "0";
+      const preSrc =
+        pre.find((b) => b.mint === opts.mint && b.owner === opts.sourceOwner)
+          ?.uiTokenAmount?.amount || "0";
+      const postSrc =
+        post.find((b) => b.mint === opts.mint && b.owner === opts.sourceOwner)
+          ?.uiTokenAmount?.amount || "0";
+
+      const destDelta = BigInt(postDest) - BigInt(preDest);
+      const srcDelta = BigInt(preSrc) - BigInt(postSrc);
+      if (destDelta === need || srcDelta === need) {
+        return {
+          signature,
+          amountRaw: opts.amountRaw,
+          memo: opts.memoIncludes,
+        };
+      }
+    } catch (e) {
+      logRpcFailure("findMatchingTokenTransfer tx", e);
+    }
+  }
+  return null;
+}

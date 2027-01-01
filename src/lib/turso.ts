@@ -13,6 +13,8 @@ function ensureConfigured() {
 interface TursoResult {
   columns: string[];
   rows: unknown[][];
+  /** Rows changed by INSERT/UPDATE/DELETE (Turso affected_row_count). */
+  rowsAffected?: number;
 }
 
 function sleep(ms: number) {
@@ -114,7 +116,7 @@ export async function tursoExecute(
         throw new Error(`Turso SQL error: ${msg}`);
       }
       const result = first?.response?.result;
-      if (!result) return { columns: [], rows: [] };
+      if (!result) return { columns: [], rows: [], rowsAffected: 0 };
 
       return {
         columns: result.cols?.map((c: { name: string }) => c.name) ?? [],
@@ -122,6 +124,7 @@ export async function tursoExecute(
           result.rows?.map((r: { value: unknown }[]) =>
             r.map((cell) => cell.value)
           ) ?? [],
+        rowsAffected: Number(result.affected_row_count ?? 0),
       };
     } catch (e) {
       const err = e instanceof Error ? e : new Error(String(e));
@@ -186,12 +189,16 @@ export async function tursoBatch(
               );
             }
             const result = r.response?.result;
-            if (!result) return { columns: [], rows: [] };
+            if (!result) return { columns: [], rows: [], rowsAffected: 0 };
             return {
               columns: result.cols?.map((c) => c.name) ?? [],
               rows:
                 result.rows?.map((row) => row.map((cell) => cell.value)) ??
                 [],
+              rowsAffected: Number(
+                (result as { affected_row_count?: number })
+                  .affected_row_count ?? 0
+              ),
             };
           }
         );
