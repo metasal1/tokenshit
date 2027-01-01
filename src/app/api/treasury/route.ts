@@ -33,9 +33,12 @@ export async function GET() {
     ]);
     const schedule = buildDropSchedule(now);
 
+    const stale = !!(bal.stale || pot?.stale || rev?.stale);
+
     return Response.json(
       {
         ...bal,
+        stale,
         symbol: SHIT_SYMBOL,
         mint: SHIT_MINT,
         treasury: TREASURY_ADDRESS,
@@ -44,6 +47,7 @@ export async function GET() {
               address: pot.address,
               shit: pot.shit,
               sol: pot.sol,
+              stale: !!pot.stale,
             }
           : {
               address: PLAY_POT_ADDRESS,
@@ -55,6 +59,7 @@ export async function GET() {
               address: rev.address,
               shit: rev.shit,
               sol: rev.sol,
+              stale: !!rev.stale,
             }
           : {
               address: PLAY_REV_ADDRESS,
@@ -79,16 +84,22 @@ export async function GET() {
       },
       {
         headers: {
-          "Cache-Control":
-            "public, s-maxage=15, stale-while-revalidate=60, max-age=10",
+          "Cache-Control": stale
+            ? "public, s-maxage=5, stale-while-revalidate=30, max-age=5"
+            : "public, s-maxage=15, stale-while-revalidate=60, max-age=10",
         },
       }
     );
   } catch (e) {
     const schedule = buildDropSchedule(now);
+    const msg = e instanceof Error ? e.message : String(e);
+    const rpcBusy = /rpc.?unavailable|rate limit|429|busy/i.test(msg);
     return Response.json(
       {
-        error: String(e),
+        error: rpcBusy
+          ? "Balance lookup unavailable"
+          : msg,
+        code: rpcBusy ? "rpc_unavailable" : undefined,
         address: TREASURY_ADDRESS,
         mint: SHIT_MINT,
         shit: 0,
@@ -103,7 +114,7 @@ export async function GET() {
           serverNowMs: now.getTime(),
         },
       },
-      { status: 500 }
+      { status: rpcBusy ? 503 : 500 }
     );
   }
 }

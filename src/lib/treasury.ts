@@ -1,4 +1,5 @@
 import {
+  SHIT_DECIMALS,
   SHIT_MINT,
   TREASURY_ADDRESS,
   PLAY_POT_ADDRESS,
@@ -10,6 +11,8 @@ import {
   broadcastRawTransaction,
   confirmSignatureFailover,
   getReadRpcUrls,
+  getSolBalance,
+  getTokenUiBalance,
   logRpcFailure,
   rpcGetBalanceLamports,
   rpcGetLatestBlockhash,
@@ -90,7 +93,7 @@ export async function withSolanaConnection<T>(
   );
 }
 
-export async function getTreasuryBalances(): Promise<{
+export type TreasuryBalanceSnapshot = {
   address: string;
   mint: string;
   shit: number;
@@ -98,7 +101,11 @@ export async function getTreasuryBalances(): Promise<{
   sol: number;
   solLamports: number;
   ata?: string;
-}> {
+  /** True when served from ≤5m stale cache after RPC failure. */
+  stale?: boolean;
+};
+
+export async function getTreasuryBalances(): Promise<TreasuryBalanceSnapshot> {
   const bal = await getWalletTokenBalances(TREASURY_ADDRESS);
   return {
     address: TREASURY_ADDRESS,
@@ -107,15 +114,7 @@ export async function getTreasuryBalances(): Promise<{
   };
 }
 
-export async function getPlayPotBalances(): Promise<{
-  address: string;
-  mint: string;
-  shit: number;
-  shitRaw: string;
-  sol: number;
-  solLamports: number;
-  ata?: string;
-}> {
+export async function getPlayPotBalances(): Promise<TreasuryBalanceSnapshot> {
   const bal = await getWalletTokenBalances(PLAY_POT_ADDRESS);
   return {
     address: PLAY_POT_ADDRESS,
@@ -124,15 +123,7 @@ export async function getPlayPotBalances(): Promise<{
   };
 }
 
-export async function getPlayRevBalances(): Promise<{
-  address: string;
-  mint: string;
-  shit: number;
-  shitRaw: string;
-  sol: number;
-  solLamports: number;
-  ata?: string;
-}> {
+export async function getPlayRevBalances(): Promise<TreasuryBalanceSnapshot> {
   const { PLAY_REV_ADDRESS } = await import("@/lib/shit-token");
   const bal = await getWalletTokenBalances(PLAY_REV_ADDRESS);
   return {
@@ -142,58 +133,29 @@ export async function getPlayRevBalances(): Promise<{
   };
 }
 
+/**
+ * Wallet SOL + TOKENSHIT via shared RPC failover + 30s fresh / ≤5m stale cache
+ * (same path as /api/wallet/balances). Prefer this over raw `rpc()` so a single
+ * provider 429 does not 500 /api/treasury.
+ */
 async function getWalletTokenBalances(owner: string): Promise<{
   shit: number;
   shitRaw: string;
   sol: number;
   solLamports: number;
-  ata?: string;
+  stale?: boolean;
 }> {
-  const [solBal, tokenAccs] = await Promise.all([
-    rpc<{ value: number }>("getBalance", [owner]),
-    rpc<{
-      value: {
-        pubkey?: string;
-        account: {
-          data: {
-            parsed: {
-              info: {
-                tokenAmount: {
-                  amount: string;
-                  decimals: number;
-                  uiAmount: number | null;
-                };
-              };
-            };
-          };
-        };
-      }[];
-    }>("getTokenAccountsByOwner", [
-      owner,
-      { mint: SHIT_MINT },
-      { encoding: "jsonParsed" },
-    ]),
+  const [solBal, tokenBal] = await Promise.all([
+    getSolBalance(owner),
+    getTokenUiBalance(owner, SHIT_MINT, SHIT_DECIMALS),
   ]);
 
-  let shitRaw = BigInt(0);
-  let shitUi = 0;
-  let ata: string | undefined;
-  for (const row of tokenAccs?.value || []) {
-    const ta = row.account?.data?.parsed?.info?.tokenAmount;
-    if (!ta) continue;
-    shitRaw += BigInt(ta.amount || "0");
-    if (ta.uiAmount != null) shitUi += ta.uiAmount;
-    else shitUi = rawToShit(shitRaw);
-    if (row.pubkey) ata = row.pubkey;
-  }
-
-  const lamports = solBal?.value ?? 0;
   return {
-    shit: shitUi || rawToShit(shitRaw),
-    shitRaw: shitRaw.toString(),
-    sol: lamports / 1e9,
-    solLamports: lamports,
-    ata,
+    shit: tokenBal.ui,
+    shitRaw: tokenBal.raw,
+    sol: solBal.sol,
+    solLamports: solBal.lamports,
+    stale: !!(solBal.stale || tokenBal.stale),
   };
 }
 
